@@ -21,7 +21,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Run BlipRadius (demo: v1 -> v2)
+      - name: Run BlipRadius on the sample specs
         uses: ./action
         with:
           old-spec: samples/orders-api/openapi-v1.yaml
