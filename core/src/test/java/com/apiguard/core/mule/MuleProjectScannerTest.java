@@ -102,8 +102,7 @@ class MuleProjectScannerTest {
                       <groupId>com.acme</groupId><artifactId>orders-exp-api</artifactId><version>1.0.0</version>
                     </project>
                     """);
-            // The endpoint flow itself calls nothing — the real dependency is one flow-ref away,
-            // in a sub-flow declared in a different file. This is the common Mule layout.
+            // The endpoint flow calls nothing itself. The call is in a sub-flow in another file.
             write(dir, "src/main/mule/orders.xml", """
                     <mule xmlns="http://www.mulesoft.org/schema/mule/core"
                           xmlns:http="http://www.mulesoft.org/schema/mule/http">
@@ -238,8 +237,7 @@ class MuleProjectScannerTest {
         var customers = m.dependsOn.stream().filter(d -> d.api.equals("customers-sys-api")).findFirst().orElseThrow()
                 .endpoints.stream().filter(e -> e.path.equals("GET /customers/{id}")).findFirst().orElseThrow();
 
-        // `customerId` comes back from customers-sys-api; crediting orders-process-api with it would
-        // send a change notice to the wrong team.
+        // `customerId` comes from customers-sys-api, so orders-process-api must not get it.
         assertTrue(customers.fields.contains("customerId"), () -> "customers fields: " + customers.fields);
         assertFalse(process.fields.contains("customerId"), () -> "process fields: " + process.fields);
         assertFalse(customers.fields.contains("status"), () -> "customers fields: " + customers.fields);

@@ -25,7 +25,7 @@ public class DataSeeder {
             if (!manifestService.all().isEmpty()) {
                 return;
             }
-            log.info("Seeding demo API-led estate (apps → experience → process → system)...");
+            log.info("Seeding demo API-led estate (apps, experience, process, system)");
 
             manifestService.ingestDependency(ManifestLoader.loadDependency("""
                     consumer: web-checkout-app

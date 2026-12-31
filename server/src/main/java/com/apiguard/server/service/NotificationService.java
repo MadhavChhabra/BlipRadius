@@ -71,11 +71,11 @@ public class NotificationService {
                 .map(BlastRadiusResolver.ConsumerImpact::consumer).distinct().count();
         RiskScorer.Risk risk = RiskScorer.score((int) breaking, (int) additive, (int) impactedConsumers);
 
-        StringBuilder sb = new StringBuilder("## 🛡️ BlipRadius report\n\n");
+        StringBuilder sb = new StringBuilder("## BlipRadius report\n\n");
 
         sb.append("| Deployment risk | Recommended version |\n|---|---|\n");
         sb.append("| ").append(riskBadge(risk)).append(" | ")
-                .append(versionAdvice == null ? "—" : versionAdvice).append(" |\n\n");
+                .append(versionAdvice == null ? "-" : versionAdvice).append(" |\n\n");
         sb.append(breaking == 0 ? "No breaking changes detected.\n\n"
                 : "**" + breaking + " breaking change(s)** detected.\n\n");
         for (BlastRadiusResolver.Impact i : impacts) {
@@ -85,7 +85,7 @@ public class NotificationService {
             sb.append("- **`").append(i.change().endpoint()).append("`** ")
                     .append(i.change().description());
             if (!i.downstream().isEmpty()) {
-                sb.append(" — impacts ");
+                sb.append(", impacts ");
                 sb.append(String.join(", ", i.downstream().stream()
                         .map(BlastRadiusResolver.ConsumerImpact::consumer).toList()));
             }
@@ -102,21 +102,14 @@ public class NotificationService {
         impacts.stream().filter(i -> i.change().isBreaking())
                 .flatMap(i -> i.downstream().stream())
                 .forEach(c -> consumers.add(c.consumer()));
-        return ":shield: *BlipRadius* — `" + apiName + "` PR " + prRef + "\n"
+        return "*BlipRadius*: `" + apiName + "` PR " + prRef + "\n"
                 + breaking + " breaking change(s)"
                 + (consumers.isEmpty() ? "" : " affecting: " + String.join(", ", consumers))
                 + (channels.isEmpty() ? "" : "\ncc " + String.join(" ", channels));
     }
 
     private static String riskBadge(RiskScorer.Risk risk) {
-        String emoji = switch (risk.level()) {
-            case CRITICAL -> "🔴";
-            case HIGH -> "🟠";
-            case MEDIUM -> "🟡";
-            case LOW -> "🟢";
-            case NONE -> "⚪";
-        };
-        return emoji + " **" + risk.level() + "** (" + risk.score() + "/100)";
+        return "**" + risk.level() + "** (" + risk.score() + "/100)";
     }
 
     private static int parsePrNumber(String prRef) {

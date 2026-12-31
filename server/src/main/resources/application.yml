@@ -1,7 +1,7 @@
 spring:
   application:
     name: apiguard
-  # Let in-flight syncs and analyses finish instead of being cut off on SIGTERM (rolling deploys).
+  # Let running syncs and analyses finish on shutdown.
   lifecycle:
     timeout-per-shutdown-phase: 25s
   datasource:
@@ -9,8 +9,7 @@ spring:
     username: ${DB_USER:apiguard}
     password: ${DB_PASSWORD:apiguard}
     hikari:
-      # Repo scanning runs on its own pool (apiguard.scan.parallelism), so keep DB connections
-      # comfortably above that plus the request threads that ingest results.
+      # Keep this above apiguard.scan.parallelism plus the request threads.
       maximum-pool-size: ${DB_POOL_MAX:10}
       minimum-idle: 2
       connection-timeout: 10000
@@ -22,10 +21,12 @@ spring:
     properties:
       hibernate:
         format_sql: false
+        # Loads edges and reviewers in batches instead of one query per consumer.
+        default_batch_fetch_size: 100
   flyway:
     enabled: true
     baseline-on-migrate: true
-  # Exchange RAML/OAS archives are small; the cap stops an oversized upload from tying up the server.
+  # Largest spec archive that can be uploaded.
   servlet:
     multipart:
       max-file-size: ${UPLOAD_MAX_FILE_SIZE:20MB}
@@ -34,7 +35,7 @@ spring:
 server:
   port: ${PORT:8080}
   shutdown: graceful
-  # Error bodies come from ApiExceptionHandler; never let the container leak a stack trace.
+  # ApiExceptionHandler writes the error bodies.
   error:
     include-message: never
     include-stacktrace: never
@@ -45,64 +46,51 @@ server:
     min-response-size: 2048
 
 apiguard:
-  # Demo data is OFF by default so a real estate is never mixed with sample APIs / a fake breaking
-  # change. Only the `dev` profile seeds a demo estate. Real users start empty and connect Anypoint
-  # or scan a repo.
+  # Loads the sample estate.
   seed:
     enabled: ${SEED_DEMO:false}
-  # AES-GCM key used by CredentialCipher for at-rest encryption of any credential
-  # persisted server-side (Anypoint client-secret when apiguard.anypoint.persist is turned on,
-  # future OAuth tokens, etc). Leave blank to disable encryption; any code path that needs to
-  # persist a secret will refuse to run until this is set. Rotate by re-encrypting all stored
-  # values.
   security:
-    # Fixed-window cap per client address on /api/* (health exempt). 0 disables it.
+    # Requests per minute per client address on /api/*, except health. 0 turns it off.
     rate-limit-per-minute: ${APIGUARD_RATE_LIMIT:600}
     encryption-key: ${APIGUARD_ENCRYPTION_KEY:}
-    # When no explicit key is set, one is generated and kept in this file so saved secrets survive
-    # restarts with zero setup (ideal for the desktop app). On a shared server set APIGUARD_ENCRYPTION_KEY
-    # instead and back it up. Blank both to run without at-rest encryption (credentials then stay in memory).
+    # Encrypts saved credentials (AES-GCM). If encryption-key is blank, a key is generated in
+    # key-file on first start. On a shared server, set the key and back it up. If both are blank,
+    # credentials are kept in memory only.
     key-file: ${APIGUARD_KEY_FILE:${user.home}/.apiguard/credential.key}
-  # Structured JSON logs — activate the `json` Spring profile (spring.profiles.active=json)
-  # and BlipRadius emits Logstash-formatted lines suitable for a log aggregator.
+  # JSON logs: run with the `json` profile.
   logging:
     json: false
-  # Repo scanning. `allow-local-paths` lets a source be a filesystem path instead of a git URL —
-  # right for the desktop app, wrong for a shared server (it would read any directory the server
-  # process can reach), so turn it off there.
+  # Turn allow-local-paths off on a shared server, or a source can read any directory the server can.
   scan:
     allow-local-paths: ${APIGUARD_ALLOW_LOCAL_PATHS:true}
-    # Skip repos whose remote HEAD has not moved since the last successful scan (one ls-remote
-    # instead of a clone). A repo whose HEAD cannot be read is always scanned in full.
+    # Skip repos whose HEAD has not moved since the last scan.
     incremental: ${APIGUARD_INCREMENTAL_SCAN:true}
-  # GitHub integration — leave blank to disable (the app then only logs what it would do).
+  # If the token is blank, the server only logs what it would do.
   github:
     token: ${GITHUB_TOKEN:}
     api-url: ${GITHUB_API_URL:https://api.github.com}
     webhook-secret: ${GITHUB_WEBHOOK_SECRET:}
-    # /webhooks/github rejects every payload until a secret is set. Only flip this on for a local
-    # experiment — an unsigned webhook lets anyone trigger analyses and GitHub API calls.
+    # Accept webhooks without a signature. Local use only.
     webhook-allow-unsigned: ${GITHUB_WEBHOOK_ALLOW_UNSIGNED:false}
-  # Slack Incoming Webhook — leave blank to disable notifications.
+  # Blank turns notifications off.
   slack:
     webhook-url: ${SLACK_WEBHOOK_URL:}
-  # Anypoint Platform (Connected App, client-credentials) — org-wide discovery via API Manager
-  # contracts + Exchange. Leave client-id/secret blank to disable. The secret stays server-side.
+  # Anypoint Connected App (client credentials). Can also be set in the dashboard.
   anypoint:
     base-url: ${ANYPOINT_BASE_URL:https://anypoint.mulesoft.com}
     client-id: ${ANYPOINT_CLIENT_ID:}
     client-secret: ${ANYPOINT_CLIENT_SECRET:}
     org-id: ${ANYPOINT_ORG_ID:}
+    # Name or id of one environment. Blank reads every environment the Connected App can.
     environment: ${ANYPOINT_ENV:}
-    # Save the Anypoint connection (secret encrypted at rest) so it is restored on the next restart
-    # and the user does not re-enter it. Set false on a shared/multi-tenant server if undesired.
+    # Save the connection, with the secret encrypted, and restore it on restart.
     persist: ${ANYPOINT_PERSIST:true}
 
-# Allow the Flutter dashboard (dev server) to call the API.
+# Origins allowed to call the API, for the dashboard dev server.
 cors:
   allowed-origins: ${CORS_ORIGINS:http://localhost:*}
 
-# BlipRadius's own REST API, for anyone wiring it into CI or another tool.
+# API docs.
 springdoc:
   api-docs:
     path: /v3/api-docs

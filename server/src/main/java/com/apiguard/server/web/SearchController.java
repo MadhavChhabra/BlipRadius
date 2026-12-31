@@ -92,9 +92,10 @@ public class SearchController {
                 String field = e.getField();
                 if (api == null || endpoint == null) continue;
                 String epKey = api.toLowerCase(Locale.ROOT) + "|" + endpoint.toLowerCase(Locale.ROOT);
-                if (needle.isEmpty()
+                // "*" means the whole API, not an endpoint.
+                if (!"*".equals(endpoint) && (needle.isEmpty()
                         || endpoint.toLowerCase(Locale.ROOT).contains(needle)
-                        || api.toLowerCase(Locale.ROOT).contains(needle)) {
+                        || api.toLowerCase(Locale.ROOT).contains(needle))) {
                     endpointDedup.putIfAbsent(epKey, new EndpointHit(api, endpoint));
                 }
                 if (field != null && !field.isBlank() && !"*".equals(field)) {

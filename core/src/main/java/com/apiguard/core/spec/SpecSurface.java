@@ -33,9 +33,8 @@ public final class SpecSurface {
         return out;
     }
 
-    /// Fields a caller has to *send*. A new required request field breaks every caller, but nothing
-    /// in DataWeave lineage can prove who sends what — so the answer here is endpoint-level: whoever
-    /// calls this endpoint has to change.
+    /// Fields a caller has to send. Lineage cannot show who sends what, so every caller of the
+    /// endpoint is affected.
     public static Map<String, LinkedHashSet<String>> requestFields(OpenAPI api) {
         Map<String, LinkedHashSet<String>> out = new LinkedHashMap<>();
         if (api == null || api.getPaths() == null) {

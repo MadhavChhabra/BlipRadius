@@ -28,8 +28,7 @@ public class ApiKeyFilter extends OncePerRequestFilter {
         }
     }
 
-    // Health stays open so container/load-balancer probes keep working without the key;
-    // everything else behind /api and /actuator (metrics expose the estate's API names) needs it.
+    // Health stays open for container and load balancer probes.
     private static boolean isProbe(String uri) {
         return "/api/health".equals(uri)
                 || "/actuator/health".equals(uri)
@@ -62,9 +61,8 @@ public class ApiKeyFilter extends OncePerRequestFilter {
             return;
         }
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-        // Without the charset the writer falls back to ISO-8859-1 and the dash reaches the user as
-        // a literal "?".
+        // The writer defaults to ISO-8859-1.
         response.setContentType("application/json;charset=UTF-8");
-        response.getWriter().write("{\"error\":\"API key required — send X-API-Key or Authorization: Bearer.\"}");
+        response.getWriter().write("{\"error\":\"API key required. Send X-API-Key or Authorization: Bearer.\"}");
     }
 }

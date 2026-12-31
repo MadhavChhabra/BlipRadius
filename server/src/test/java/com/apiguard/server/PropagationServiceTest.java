@@ -8,6 +8,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.util.List;
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -63,8 +66,32 @@ class PropagationServiceTest {
 
         var status = res.items().stream()
                 .filter(f -> f.field().equals("status")).findFirst().orElseThrow();
-        assertEquals(0, status.consumerCount(), "status is read by no one → safe to change");
+        assertEquals(0, status.consumerCount(), "status is nobody reads status");
 
         assertEquals("customerId", res.items().get(0).field());
+    }
+
+    @Test
+    void aContractNeverCountsAsAConfirmedCaller() {
+        manifestService.syncContracts(Map.of("prop-contract-app", List.of("contract-prop-api")), false);
+        String spec = """
+                openapi: 3.0.0
+                info: { title: T, version: 1.0.0 }
+                paths:
+                  /orders:
+                    post:
+                      requestBody:
+                        content:
+                          application/json:
+                            schema: { type: object, properties: { total: { type: number } } }
+                      responses: { '200': { description: ok } }
+                """;
+
+        var total = propagation.propagate("contract-prop-api", spec);
+
+        assertEquals("request", total.items().get(0).side());
+        assertEquals(1, total.items().get(0).consumerCount(), "it still has to be asked");
+        assertEquals(0, total.items().get(0).confirmedCount());
+        assertEquals(1, total.unknownConsumers());
     }
 }

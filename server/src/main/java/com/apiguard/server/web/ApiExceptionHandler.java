@@ -15,8 +15,7 @@ import org.springframework.web.client.RestClientException;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
-// Scoped to our own controllers: a global advice also wraps springdoc's doc endpoints, turning a
-// generation hiccup into an empty 500 with no way to see what actually went wrong.
+// Limited to our own controllers, because a global handler also catches springdoc's errors.
 @RestControllerAdvice(basePackages = "com.apiguard.server.web")
 public class ApiExceptionHandler {
 
@@ -60,9 +59,8 @@ public class ApiExceptionHandler {
         return error(HttpStatus.BAD_GATEWAY, "Upstream request failed: " + e.getMessage());
     }
 
-    // Catch-all for unexpected server faults: uniform JSON, a real log line, and no
-    // internal detail leaked to the client. Limited to RuntimeException so Spring's own
-    // routing exceptions (unmatched paths, unsupported methods) keep their proper status.
+    // Anything unexpected becomes a JSON 500 without internal details. Limited to RuntimeException
+    // so Spring's routing errors keep their status.
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<Map<String, String>> unexpected(RuntimeException e) {
         log.error("Unhandled server error", e);

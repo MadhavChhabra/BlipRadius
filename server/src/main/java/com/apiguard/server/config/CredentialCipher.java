@@ -61,7 +61,7 @@ public class CredentialCipher {
             }
             Files.writeString(kf, material, StandardCharsets.UTF_8);
             restrict(kf);
-            log.info("Generated a local credential encryption key at {} (keep it safe — it protects your saved secrets).", kf);
+            log.info("Generated a local credential encryption key at {} (back it up, it protects your saved secrets).", kf);
             return material;
         } catch (Exception e) {
             log.warn("Could not manage a local encryption key file ({}); saved credentials will be disabled.", e.getMessage());
@@ -73,7 +73,7 @@ public class CredentialCipher {
         try {
             Files.setPosixFilePermissions(file, Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
         } catch (Exception ignored) {
-            // Non-POSIX (Windows) — the file inherits the user's home-dir ACL, which is already user-scoped.
+            // Not a POSIX file system (Windows). The file inherits the home directory's permissions.
         }
     }
 
@@ -85,7 +85,7 @@ public class CredentialCipher {
         if (plaintext == null) return null;
         if (key == null) {
             throw new IllegalStateException(
-                    "apiguard.security.encryption-key is not set — cannot encrypt at rest.");
+                    "apiguard.security.encryption-key is not set, so credentials cannot be encrypted.");
         }
         try {
             byte[] iv = new byte[IV_BYTES];

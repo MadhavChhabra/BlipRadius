@@ -1,6 +1,8 @@
 package com.apiguard.server.web;
 
+import com.apiguard.server.anypoint.AnypointClient;
 import com.apiguard.server.anypoint.AnypointCredentials;
+import com.apiguard.server.anypoint.AnypointSyncService;
 import com.apiguard.server.service.AuditService;
 import com.apiguard.server.service.CredentialStore;
 import com.apiguard.server.service.SourcesService;
@@ -48,7 +50,7 @@ public class SourcesController {
         return sources.status();
     }
 
-    /// Mule projects already on this machine — the zero-typing path into a first sync.
+    /// Mule projects found on this machine.
     @GetMapping("/api/sources/local-candidates")
     public List<WorkspaceScoutService.Candidate> localCandidates() {
         return workspaceScout.discover();
@@ -56,6 +58,7 @@ public class SourcesController {
 
     @PostMapping("/api/sources/anypoint")
     public SourcesService.Status configureAnypoint(@Valid @RequestBody AnypointConfigRequest req) {
+        sources.requireAccepted(req.clientId(), req.clientSecret());
         creds.update(req.clientId(), req.clientSecret(), req.orgId(), req.environment());
         credentialStore.saveAnypoint(req.clientId(), req.clientSecret(), req.orgId(), req.environment());
         audit.record("anypoint.configure", req.orgId(),
@@ -63,27 +66,32 @@ public class SourcesController {
         return sources.status();
     }
 
+    /// `denied` names the environments the credentials cannot read API Manager in.
     public record ConnectionTest(boolean ok, String orgId, String environment, int environments,
-                                 String message) {
+                                 List<String> denied, String message) {
     }
 
-    /// Answers "did my credentials work" in a second, instead of making the user start a full sync
-    /// and read a failure out of the results list.
+    /// Checks the credentials without running a sync.
     @PostMapping("/api/sources/anypoint/test")
     public ConnectionTest testAnypoint() {
         if (!creds.isConfigured()) {
-            return new ConnectionTest(false, null, null, 0,
+            return new ConnectionTest(false, null, null, 0, List.of(),
                     "No Anypoint connection is configured yet.");
         }
         try {
             String orgId = sources.anypointOrgId();
-            var envs = sources.anypointEnvironments(orgId);
-            String envName = creds.environment();
-            return new ConnectionTest(true, orgId, envName, envs.size(),
-                    "Connected. " + envs.size() + " environment(s) visible.");
+            AnypointSyncService.Access access = sources.anypointAccess(orgId);
+            String readable = AnypointSyncService.list(access.readable());
+            String denied = AnypointSyncService.list(access.denied());
+            String message = access.readable().isEmpty()
+                    ? "The credentials work, but they cannot read API Manager in " + denied + "."
+                    : "Connected. API Manager is readable in " + readable
+                            + (denied.isEmpty() ? "." : ", but not in " + denied + ".");
+            return new ConnectionTest(!access.readable().isEmpty(), orgId, creds.environment(),
+                    access.readable().size(), access.denied(), message);
         } catch (RuntimeException e) {
-            return new ConnectionTest(false, creds.orgId(), creds.environment(), 0,
-                    e.getMessage() == null ? "Anypoint rejected the credentials." : e.getMessage());
+            return new ConnectionTest(false, creds.orgId(), creds.environment(), 0, List.of(),
+                    AnypointClient.reason(e));
         }
     }
 

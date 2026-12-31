@@ -14,14 +14,13 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 
-/// Finds Mule projects already sitting on this machine, so the desktop app can offer "scan what you
-/// already have" instead of demanding a URL and a token before it shows anything.
+/// Finds Mule projects on this machine, so the desktop app can offer to add them.
 @Service
 public class WorkspaceScoutService {
 
     private static final Logger log = LoggerFactory.getLogger(WorkspaceScoutService.class);
 
-    // Deep enough for the usual <root>/<repo>/<module>/pom.xml and a nested multi-module layout.
+    // Deep enough for <root>/<repo>/<module>/pom.xml.
     private static final int MAX_DEPTH = 6;
     private static final int MAX_RESULTS = 50;
 
@@ -34,8 +33,7 @@ public class WorkspaceScoutService {
     public record Candidate(String path, String name, int projects) {
     }
 
-    /// Directories people actually keep MuleSoft work in. Nothing is scanned or stored — this only
-    /// reports what a later "Add" would pick up.
+    /// Directories where Mule projects are usually kept.
     private static List<Path> roots() {
         String home = System.getProperty("user.home");
         List<Path> roots = new ArrayList<>();

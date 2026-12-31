@@ -246,10 +246,10 @@ public class ScmOrgService {
     private static String shortHttpError(RestClientException e) {
         String msg = e.getMessage() == null ? "request failed" : e.getMessage();
         if (msg.contains("404")) {
-            return "not found — check the org/workspace name (private orgs need a token in the URL)";
+            return "not found. Check the org/workspace name (private orgs need a token in the URL)";
         }
         if (msg.contains("401") || msg.contains("403")) {
-            return "access denied — for private orgs put a token in the URL, e.g. https://<token>@github.com/my-org";
+            return "access denied. For private orgs put a token in the URL, e.g. https://<token>@github.com/my-org";
         }
         int nl = msg.indexOf('\n');
         return nl > 0 ? msg.substring(0, nl) : msg;

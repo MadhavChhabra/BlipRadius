@@ -101,9 +101,8 @@ public final class MuleProjectScanner {
 
             Map<String, String> props = loadProperties(projectDir);
             Map<String, String> configToApi = collectConfigApis(muleDir, props, apiByKey, configDrift);
-            // Sub-flows are collected across the whole project first: a flow commonly reaches its
-            // real downstream call through <flow-ref> into a sub-flow declared in another file, and
-            // scanning files independently would miss every one of those dependencies.
+            // Collect sub-flows across the whole project first, because a <flow-ref> often points into
+            // another file.
             Map<String, Element> subFlows = collectSubFlows(muleDir);
             try (Stream<Path> files = Files.walk(muleDir)) {
                 files.filter(p -> p.toString().endsWith(".xml"))
@@ -301,7 +300,7 @@ public final class MuleProjectScanner {
                         }
                     }
                 } catch (Exception ignored) {
-                    // A malformed file must not sink the whole scan.
+                    // Skip a malformed file and carry on with the rest.
                 }
             });
         } catch (IOException ignored) {
@@ -310,8 +309,8 @@ public final class MuleProjectScanner {
         return out;
     }
 
-    /// Elements a flow actually executes: its own body plus anything reached through `<flow-ref>`,
-    /// depth-first, with a visited set so a recursive sub-flow cannot loop forever.
+    /// Elements a flow executes: its own body plus anything reached through `<flow-ref>`,
+    /// depth-first. The visited set stops recursive sub-flows.
     private static List<Element> withReferencedSubFlows(Element flow, Map<String, Element> subFlows) {
         List<Element> bodies = new ArrayList<>();
         Set<String> visited = new LinkedHashSet<>();
@@ -361,8 +360,8 @@ public final class MuleProjectScanner {
                 }
 
                 attachResponseFields(bodies, callElements, calls);
-                // Connector calls (db:, salesforce:, …) have no request element to anchor to, so they
-                // keep the flow-wide reading; they are end systems, never diffed against a spec.
+                // Connector calls (db:, salesforce:) have no request element to anchor to, so they use the
+                // fields of the whole flow.
                 StringBuilder allText = new StringBuilder();
                 for (Element body : bodies) {
                     allText.append(body.getTextContent()).append('\n');
@@ -641,9 +640,8 @@ public final class MuleProjectScanner {
         return out;
     }
 
-    /// `payload` after an `<http:request>` is that request's response, so DataWeave between one
-    /// request and the next belongs to that call alone. Attributing the whole flow to every call
-    /// would credit each downstream API with fields it never returned.
+    /// `payload` after an `<http:request>` is that request's response, so DataWeave up to the next
+    /// request belongs to that call only.
     private static void attachResponseFields(List<Element> bodies, List<Element> callElements,
                                              List<MuleScan.OutboundCall> calls) {
         if (callElements.isEmpty()) {
@@ -653,8 +651,7 @@ public final class MuleProjectScanner {
         for (int i = 0; i < callElements.size(); i++) {
             segments.add(new StringBuilder());
         }
-        // Each body restarts the walk: text in a sub-flow belongs to the call made inside it, not
-        // to whatever call happened to be last in the parent flow.
+        // Text in a sub-flow belongs to the call made inside it, so each body starts over.
         for (Element body : bodies) {
             collectSegments(body, callElements, segments, new int[]{-1});
         }

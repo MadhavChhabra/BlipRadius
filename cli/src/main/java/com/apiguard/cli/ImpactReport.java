@@ -22,7 +22,7 @@ final class ImpactReport {
     static void renderConsole(JsonNode r, Ansi ansi, java.io.PrintStream out) {
         JsonNode s = r.path("summary");
         JsonNode a = r.path("advisory");
-        out.println(ansi.bold("BlipRadius impact — " + r.path("api").asText("?")));
+        out.println(ansi.bold("BlipRadius impact: " + r.path("api").asText("?")));
         out.println(ansi.dim(s.path("total").asInt() + " change(s): "
                 + s.path("breaking").asLong() + " breaking · "
                 + s.path("safe").asLong() + " non-breaking · "
@@ -44,10 +44,10 @@ final class ImpactReport {
             String head = (c.path("endpoint").isMissingNode() || c.path("endpoint").isNull()
                     ? "" : c.path("endpoint").asText() + "  ")
                     + c.path("description").asText();
-            out.println(isBreaking ? ansi.red("✖ " + head) : ansi.yellow("• " + head));
+            out.println(isBreaking ? ansi.red("x " + head) : ansi.yellow("• " + head));
             String remediation = c.path("remediation").asText("");
             if (isBreaking && !remediation.isEmpty()) {
-                out.println(ansi.dim("    → ship it safely: " + remediation));
+                out.println(ansi.dim("    ship it safely: " + remediation));
             }
             String verb = isBreaking ? "breaks " : "reaches ";
             for (JsonNode d : impact.path("downstream")) {
@@ -74,15 +74,9 @@ final class ImpactReport {
         JsonNode s = r.path("summary");
         JsonNode a = r.path("advisory");
         StringBuilder md = new StringBuilder();
-        md.append("## 🛡️ BlipRadius impact — `").append(r.path("api").asText("?")).append("`\n\n");
+        md.append("## BlipRadius impact: `").append(r.path("api").asText("?")).append("`\n\n");
 
-        String riskEmoji = switch (a.path("riskLevel").asText("")) {
-            case "CRITICAL" -> "🟥";
-            case "HIGH" -> "🟧";
-            case "MEDIUM" -> "🟨";
-            default -> "🟩";
-        };
-        md.append(riskEmoji).append(" **Deployment risk: ").append(a.path("riskLevel").asText("?"))
+        md.append("**Deployment risk: ").append(a.path("riskLevel").asText("?"))
                 .append(" (").append(a.path("riskScore").asInt()).append("/100)**");
         md.append(" · recommended bump: **").append(a.path("recommendedBump").asText("?")).append("**");
         if (!a.path("nextVersion").asText("").isEmpty()) {
@@ -110,7 +104,7 @@ final class ImpactReport {
             breaking.append("- ");
             String endpoint = c.path("endpoint").asText("");
             if (!endpoint.isEmpty()) {
-                breaking.append('`').append(endpoint).append("` — ");
+                breaking.append('`').append(endpoint).append("`: ");
             }
             breaking.append(c.path("description").asText());
             breaking.append('\n');
@@ -120,17 +114,18 @@ final class ImpactReport {
             }
             for (JsonNode d : impact.path("downstream")) {
                 boolean confirmed = d.path("fieldConfirmed").asBoolean(true);
-                breaking.append(confirmed ? "  - 💥 breaks **" : "  - ❔ may break **")
+                breaking.append(confirmed ? "  - breaks **" : "  - may break **")
                         .append(d.path("consumer").asText()).append("**")
                         .append(teamSuffix(d));
                 String field = d.path("matchedField").asText("");
                 if (!field.isEmpty() && !"*".equals(field)) {
-                    // Only claim a field when discovered lineage proves it; otherwise say so plainly,
-                    // so a reviewer never reads an assumption as a verified fact.
+                    // Name the field only when the lineage confirms it.
                     breaking.append(confirmed
-                            ? " — uses `" + field + '`'
-                            : " — consumes this API; no field-level data, so `" + field
+                            ? ", uses `" + field + '`'
+                            : ". No field-level data, so `" + field
                                     + "` cannot be ruled out");
+                } else if (!confirmed) {
+                    breaking.append(". It has access to this API, but which endpoints it calls is not known");
                 }
                 String readiness = readinessSuffix(d);
                 if (!readiness.isEmpty()) {
@@ -140,9 +135,9 @@ final class ImpactReport {
             }
         }
         if (anyBreaking) {
-            md.append("### 💥 Breaking changes\n").append(breaking).append('\n');
+            md.append("### Breaking changes\n").append(breaking).append('\n');
         } else {
-            md.append("✅ No breaking changes.\n\n");
+            md.append("No breaking changes.\n\n");
         }
 
         String changelog = r.path("changelog").asText("");
@@ -157,7 +152,7 @@ final class ImpactReport {
         StringBuilder sb = new StringBuilder();
         boolean discovered = consumer.path("discoveredOnly").asBoolean(false);
         if (discovered) {
-            sb.append("_discovered — no manifest committed_");
+            sb.append("_discovered, no manifest committed_");
         }
         String lastSeen = consumer.path("lastSeenAt").asText("");
         if (!lastSeen.isEmpty()) {

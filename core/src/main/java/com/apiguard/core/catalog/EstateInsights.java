@@ -64,7 +64,7 @@ public final class EstateInsights {
                 findings.add(new Finding("upward-call", "high",
                         "Upward call: " + e.from() + " → " + e.to(),
                         from.label() + " \"" + e.from() + "\" calls " + article(to.label()) + " above it. "
-                                + "Lower layers must not know about upper layers — this inverts API-led "
+                                + "Lower layers must not know about upper layers. This inverts API-led "
                                 + "direction and makes the estate impossible to change safely.",
                         List.of(e.from(), e.to())));
             } else if (rTo - rFrom >= 2 && !(from == ApiLayer.PROCESS && to == ApiLayer.BACKEND)) {
@@ -108,7 +108,7 @@ public final class EstateInsights {
             findings.add(new Finding("dependency-cycle", "high",
                     "Dependency cycle: " + String.join(" → ", scc) + " → " + scc.get(0),
                     "These APIs depend on each other in a loop, so none can be versioned, deployed or "
-                            + "retired independently — every change's blast radius includes the whole cycle.",
+                            + "retired independently, so every change's blast radius includes the whole cycle.",
                     List.copyOf(scc)));
         }
     }

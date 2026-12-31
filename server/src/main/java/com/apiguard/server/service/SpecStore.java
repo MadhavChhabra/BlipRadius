@@ -7,6 +7,8 @@ import com.apiguard.server.repo.SpecVersionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 
 @Service
@@ -35,13 +37,11 @@ public class SpecStore {
                 label != null && !label.isBlank() ? label : "current", specYaml));
     }
 
+    /// The newest stored version label of each API, by API name.
     @Transactional(readOnly = true)
-    public boolean hasVersionLabel(String apiName, String label) {
-        if (label == null || label.isBlank()) {
-            return false;
-        }
-        return specVersions.findFirstByApi_NameOrderByIdDesc(apiName)
-                .map(v -> label.equals(v.getVersionLabel()))
-                .orElse(false);
+    public Map<String, String> latestLabels() {
+        Map<String, String> labels = new HashMap<>();
+        specVersions.findLatestLabels().forEach(l -> labels.put(l.getApi(), l.getLabel()));
+        return labels;
     }
 }

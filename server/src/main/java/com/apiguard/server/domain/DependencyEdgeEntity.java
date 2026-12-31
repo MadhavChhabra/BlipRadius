@@ -32,16 +32,19 @@ public class DependencyEdgeEntity {
     @Column(name = "consumer_endpoint")
     private String consumerEndpoint;
 
+    private String origin;
+
     protected DependencyEdgeEntity() {
     }
 
     public DependencyEdgeEntity(DependencyManifestEntity manifest, String apiName, String endpoint,
-                                String field, String consumerEndpoint) {
+                                String field, String consumerEndpoint, String origin) {
         this.manifest = manifest;
         this.apiName = apiName;
         this.endpoint = endpoint;
         this.field = field;
         this.consumerEndpoint = consumerEndpoint;
+        this.origin = origin;
     }
 
     public String getApiName() {
@@ -58,5 +61,9 @@ public class DependencyEdgeEntity {
 
     public String getConsumerEndpoint() {
         return consumerEndpoint;
+    }
+
+    public boolean isContract() {
+        return DependencyManifestEntity.ANYPOINT.equals(origin);
     }
 }

@@ -31,15 +31,15 @@ public enum ApiLayer {
         if (isBackend(n)) {
             return BACKEND;
         }
-        if (containsAny(n, "sys-api", "system-api", "systemapi", "-sapi", "-sys") || n.endsWith("sapi")
+        if (containsAny(n, "sys-api", "system-api", "systemapi", "-sapi", "-sys") || n.endsWith("sapi") || n.endsWith("-s-api")
                 || n.endsWith("-system") || n.contains("system")) {
             return SYSTEM;
         }
-        if (containsAny(n, "process-api", "-papi", "prc-api", "-prc", "processapi", "proc-api") || n.endsWith("papi")
+        if (containsAny(n, "process-api", "-papi", "prc-api", "-prc", "processapi", "proc-api") || n.endsWith("papi") || n.endsWith("-p-api")
                 || n.contains("process") || n.contains("-proc")) {
             return PROCESS;
         }
-        if (containsAny(n, "experience-api", "exp-api", "-eapi", "-xapi", "-exp-", "expapi") || n.endsWith("eapi")
+        if (containsAny(n, "experience-api", "exp-api", "-eapi", "-xapi", "-exp-", "expapi") || n.endsWith("eapi") || n.endsWith("-e-api")
                 || n.endsWith("-exp") || n.endsWith("-xapi") || n.contains("experience")) {
             return EXPERIENCE;
         }

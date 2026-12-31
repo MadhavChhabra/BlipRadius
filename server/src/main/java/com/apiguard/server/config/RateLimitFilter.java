@@ -16,8 +16,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/// A plain fixed-window limiter per client address. A sync or an org scan is expensive, and one
-/// looping script should not be able to monopolise the server. Off when the limit is <= 0.
+/// Fixed-window limit per client address. Off when the limit is 0 or less.
 @Component
 @Order(1)
 public class RateLimitFilter extends OncePerRequestFilter {
@@ -66,12 +65,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
         int used = window.count().incrementAndGet();
         if (used > limitPerMinute) {
             response.setStatus(429);
-            // Without the charset the writer falls back to ISO-8859-1 and the dash reaches the user
-            // as a literal "?".
+            // The writer defaults to ISO-8859-1.
             response.setContentType("application/json;charset=UTF-8");
             response.setHeader("Retry-After", "60");
             response.getWriter().write(
-                    "{\"error\":\"Too many requests — try again in a minute.\"}");
+                    "{\"error\":\"Too many requests. Try again in a minute.\"}");
             return;
         }
         if (windows.size() > 10_000) {

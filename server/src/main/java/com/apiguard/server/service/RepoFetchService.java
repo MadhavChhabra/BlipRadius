@@ -34,9 +34,8 @@ public class RepoFetchService {
                 || s.startsWith("git://") || s.startsWith("git@") || s.endsWith(".git");
     }
 
-    // A clone URL reaches `git` as an argument, so anything that could be read as an option
-    // (`--upload-pack=…`) or as an alternate transport (`ext::sh -c …`) is rejected before it
-    // gets there; the `--` separator below is the second line of defence.
+    // The URL is passed to `git` as an argument, so options (`--upload-pack=...`) and other
+    // transports (`ext::sh -c ...`) are rejected. The `--` separator below is a second check.
     public static void requireSafeCloneUrl(String url) {
         String s = url == null ? "" : url.trim();
         if (s.isEmpty()) {
@@ -54,8 +53,7 @@ public class RepoFetchService {
         }
     }
 
-    // Checked when a source is registered as well as when it is cloned, so a bad URL fails
-    // immediately in Sources instead of surfacing as one broken row mid-sync.
+    // Also checked when a source is added, so a bad URL fails right away.
     public void validateSource(String source) {
         if (isGitUrl(source)) {
             requireSafeCloneUrl(source);
@@ -83,8 +81,7 @@ public class RepoFetchService {
         }
     }
 
-    /// The remote's current HEAD, without cloning. Null when it cannot be read (private repo with
-    /// no token, network hiccup, not a git URL) — callers must then fall back to a full scan.
+    /// HEAD of the remote, without cloning. Null when it cannot be read.
     public String remoteHead(String url) {
         if (!isGitUrl(url)) {
             return null;
@@ -157,7 +154,7 @@ public class RepoFetchService {
             if (!p.waitFor(CLONE_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)) {
                 p.destroyForcibly();
                 throw new IllegalArgumentException(
-                        "git clone timed out after " + CLONE_TIMEOUT_SECONDS + "s — check the URL is a reachable git repo"
+                        "git clone timed out after " + CLONE_TIMEOUT_SECONDS + "s. Check the URL is a reachable git repo"
                                 + " (a GitHub profile/search page is not cloneable).");
             }
             if (p.exitValue() != 0) {

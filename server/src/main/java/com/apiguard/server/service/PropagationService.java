@@ -59,24 +59,29 @@ public class PropagationService {
             }
         }
 
-        // Request fields: nothing can prove who sends what, but everyone who calls the endpoint has
-        // to change, so the answer is endpoint-level and certain rather than field-level and guessed.
+        // Request fields: every known caller of the endpoint counts as confirmed.
         for (Map.Entry<String, LinkedHashSet<String>> ep : SpecSurface.requestFields(parsed).entrySet()) {
             String endpoint = ep.getKey();
             List<Dtos.ConsumerDto> callers = resolver.downstreamOf(api, endpoint, null).stream()
                     .map(Dtos.ConsumerDto::from).toList();
+            int confirmed = (int) callers.stream().filter(Dtos.ConsumerDto::fieldConfirmed).count();
             for (String field : ep.getValue()) {
                 fieldCount++;
                 if (!callers.isEmpty()) {
                     impactedFields++;
-                    callers.forEach(c -> impactedConsumers.add(c.consumer()));
+                    callers.forEach(c -> {
+                        impactedConsumers.add(c.consumer());
+                        if (!c.fieldConfirmed()) {
+                            unknownConsumers.add(c.consumer());
+                        }
+                    });
                 }
                 items.add(new Dtos.PropagationField(endpoint, field, "request", callers.size(),
-                        callers.size(), callers, List.of()));
+                        confirmed, callers, List.of()));
             }
         }
 
-        // Fields with proven readers first — those are the ones a developer must act on.
+        // Confirmed readers first.
         items.sort(Comparator.comparingInt(Dtos.PropagationField::confirmedCount).reversed()
                 .thenComparing(Comparator.comparingInt(Dtos.PropagationField::consumerCount).reversed())
                 .thenComparing(Dtos.PropagationField::endpoint)

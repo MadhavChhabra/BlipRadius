@@ -49,7 +49,7 @@ class BlastRadiusResolverTest {
     @Test
     void consumersWithoutFieldDataAreReportedButNotClaimedAsReaders() {
 
-        // An Anypoint contract knows the app calls the API, never which fields it reads.
+        // A contract shows that the app calls the API, not which fields it reads.
         DependencyManifest fromContract = ManifestLoader.loadDependency("""
                 consumer: mobile-app
                 depends_on:
@@ -75,11 +75,58 @@ class BlastRadiusResolverTest {
         assertTrue(web.fieldConfirmed(), "declared field is real evidence");
         assertFalse(mobile.fieldConfirmed(), "no field data must not be presented as a confirmed read");
 
-        // A field the scanned consumer does NOT declare: only the unknown one remains, unconfirmed.
+        // The scanned consumer does not declare this field, so only the contract one is left.
         var other = resolver.downstreamOf("orders-api", "GET /orders/{id}", "internalNote");
         assertEquals(1, other.size());
         assertEquals("mobile-app", other.get(0).consumer());
         assertFalse(other.get(0).fieldConfirmed());
+    }
+
+    @Test
+    void aContractDoesNotConfirmWhichEndpointsAreCalled() {
+        DependencyManifest contract = ManifestLoader.loadDependency("""
+                consumer: mobile-app
+                depends_on:
+                  - api: orders-api
+                    endpoints:
+                      - path: "*"
+                """);
+        DependencyManifest scan = ManifestLoader.loadDependency("""
+                consumer: orders-web
+                depends_on:
+                  - api: orders-api
+                    endpoints:
+                      - path: "GET /orders/{id}"
+                """);
+        Change removed = Change.of(Classification.BREAKING, ChangeKind.ENDPOINT_REMOVED,
+                "GET /orders/{id}", "GET /orders/{id}", null, "removed");
+
+        var hits = new BlastRadiusResolver(List.of(contract, scan), List.of())
+                .resolve("orders-api", List.of(removed)).get(0).downstream();
+
+        assertEquals(List.of("mobile-app", "orders-web"),
+                hits.stream().map(BlastRadiusResolver.ConsumerImpact::consumer).toList());
+        assertFalse(hits.get(0).fieldConfirmed(), "having access is not calling this endpoint");
+        assertTrue(hits.get(1).fieldConfirmed());
+    }
+
+    @Test
+    void aLaterFlowThatReadsTheFieldConfirmsTheConsumer() {
+        DependencyManifest scan = ManifestLoader.loadDependency("""
+                consumer: orders-web
+                depends_on:
+                  - api: orders-api
+                    endpoints:
+                      - path: "GET /orders/{id}"
+                      - path: "GET /orders/{id}"
+                        fields: [ "customerId" ]
+                """);
+
+        var hits = new BlastRadiusResolver(List.of(scan), List.of())
+                .downstreamOf("orders-api", "GET /orders/{id}", "customerId");
+
+        assertEquals(1, hits.size());
+        assertTrue(hits.get(0).fieldConfirmed());
     }
 
     @Test

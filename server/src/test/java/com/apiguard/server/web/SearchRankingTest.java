@@ -40,7 +40,7 @@ class SearchRankingTest {
         for (int i = 0; i < 1000; i++) {
             all.add("svc" + i + "-orders-api");
         }
-        // The one the user means is added last, well past the twenty-result cap.
+        // Added last, past the twenty-result limit.
         all.add("orders-api");
 
         List<SearchController.ApiHit> hits = SearchController.rankedApiHits(all, "orders-api");

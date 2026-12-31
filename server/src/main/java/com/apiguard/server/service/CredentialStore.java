@@ -38,7 +38,7 @@ public class CredentialStore {
             return;
         }
         if (!cipher.isConfigured()) {
-            log.warn("Anypoint credentials were not saved for next time — no encryption key is available. "
+            log.warn("Anypoint credentials were not saved for next time: no encryption key is available. "
                     + "Set APIGUARD_ENCRYPTION_KEY (or let the desktop app manage a local key file) to persist them.");
             return;
         }
@@ -69,7 +69,7 @@ public class CredentialStore {
         try {
             return cipher.decrypt(value);
         } catch (RuntimeException e) {
-            log.warn("Stored Anypoint secret could not be decrypted (encryption key changed?) — "
+            log.warn("Stored Anypoint secret could not be decrypted (encryption key changed?). "
                     + "you will need to reconnect Anypoint once.");
             return null;
         }

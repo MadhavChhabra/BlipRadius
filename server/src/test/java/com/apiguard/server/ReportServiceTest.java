@@ -45,8 +45,8 @@ class ReportServiceTest {
         assertTrue(md.contains("Upward call: rpt-orders-sys-api → rpt-orders-exp-api"),
                 "the seeded upward call is reported");
         assertTrue(md.contains("## Who consumes what"));
-        assertTrue(md.contains("`rpt-orders-exp-api` — 2 consumer(s)")
-                        || md.contains("`rpt-orders-exp-api` —"),
+        assertTrue(md.contains("`rpt-orders-exp-api`: 2 consumer(s)")
+                        || md.contains("`rpt-orders-exp-api`:"),
                 "consumer section lists the API");
         assertTrue(md.contains("`rpt-billing-app` via GET /orders"), "via endpoints are shown");
     }

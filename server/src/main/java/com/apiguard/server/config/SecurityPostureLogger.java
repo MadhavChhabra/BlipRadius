@@ -12,10 +12,8 @@ import java.util.Arrays;
 import java.util.Set;
 
 /**
- * Warns, once at startup, when the server is running without API-key auth on a
- * profile that is likely a shared deployment. A shared BlipRadius server holds
- * Anypoint credentials and repository tokens, so leaving /api/* open is a real
- * exposure. Local single-user profiles (desktop/dev/test) are exempt.
+ * Warns at startup when the server runs without an API key. The local profiles (desktop, dev,
+ * test) are exempt.
  */
 @Component
 public class SecurityPostureLogger implements ApplicationListener<ApplicationReadyEvent> {
@@ -41,7 +39,7 @@ public class SecurityPostureLogger implements ApplicationListener<ApplicationRea
 
                     ****************************************************************
                     * BlipRadius is running WITHOUT API-key authentication.         *
-                    * All /api/* endpoints are open — anyone who can reach this    *
+                    * All /api/* endpoints are open. Anyone who can reach this     *
                     * server can read your estate and trigger syncs, and it holds  *
                     * Anypoint credentials and repo tokens.                        *
                     * Set apiguard.security.api-key (or APIGUARD_API_KEY_SERVER)   *

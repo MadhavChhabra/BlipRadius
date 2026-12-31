@@ -19,8 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 
-/// The two sync behaviours that only show up on the *second* run: a repo that has not moved is not
-/// re-cloned, and a token left in a legacy row is moved out of the URL on startup.
+/// What changes on the second sync: repos that have not moved are skipped, and a token in an old
+/// row is moved out of the URL on startup.
 @SpringBootTest
 class IncrementalSyncTest {
 
@@ -29,8 +29,7 @@ class IncrementalSyncTest {
     @Autowired
     ScanSourceRepository repoRepository;
 
-    /// Only `remoteHead` is stubbed — fetching and scanning stay real, so the local sample project
-    /// is genuinely scanned on the first pass.
+    /// Only `remoteHead` is stubbed. Fetching and scanning are real.
     @SpyBean
     RepoFetchService repoFetch;
 
@@ -49,7 +48,7 @@ class IncrementalSyncTest {
 
         String path = sampleProjectPath();
         sources.addRepo(path);
-        // A stable head means "nothing changed here since last time".
+        // The HEAD has not moved.
         doReturn("d34db33fd34db33fd34db33fd34db33fd34db33f").when(repoFetch).remoteHead(anyString());
 
         var first = sources.syncAll();
@@ -64,7 +63,7 @@ class IncrementalSyncTest {
         assertTrue(second.repos().stream().allMatch(r -> r.apps() == 0 && r.error() == null),
                 "a skipped repo reports no apps and no error: " + second.repos());
 
-        // Moving the head puts the repo back in the queue rather than pinning it forever.
+        // A new HEAD is scanned again.
         doReturn("0000000feedfacefeedfacefeedfacefeedface0").when(repoFetch).remoteHead(anyString());
         var third = sources.syncAll();
         assertEquals(0, third.unchangedRepos(), "a new head must force a rescan");
@@ -81,8 +80,7 @@ class IncrementalSyncTest {
         doReturn("cafebabecafebabecafebabecafebabecafebabe").when(repoFetch).remoteHead(anyString());
         sources.syncAll();
 
-        // An unreachable remote (offline, auth expired) must not be mistaken for "unchanged" —
-        // failing safe here means a slower sync, failing open means a silently stale estate.
+        // An unreachable remote must not count as unchanged.
         doReturn(null).when(repoFetch).remoteHead(anyString());
         var after = sources.syncAll();
         assertEquals(0, after.unchangedRepos(), "an unknown head must never count as unchanged");
@@ -93,7 +91,7 @@ class IncrementalSyncTest {
     @Test
     void aLegacyRowWithATokenInTheUrlIsMigratedOnStartup() {
 
-        // Written the way rows looked before the credential column existed.
+        // A row from before the credential column existed.
         String legacy = "https://ghp_legacytoken999@github.com/acme/legacy-repo.git";
         repoRepository.save(new ScanSourceEntity(legacy));
 
@@ -108,11 +106,11 @@ class IncrementalSyncTest {
         assertFalse(row.getCredential().contains("ghp_legacytoken999"),
                 "the credential column must be encrypted, not moved in plaintext");
 
-        // And the API never shows it either.
+        // Nor in the API response.
         assertTrue(sources.status().repos().stream().noneMatch(r -> r.contains("ghp_legacytoken999")),
                 sources.status().repos().toString());
 
-        // Idempotent: a second pass over already-clean rows changes nothing.
+        // Running it again changes nothing.
         sources.migrateStoredCredentials();
         var again = repoRepository.findByUrl(clean).orElseThrow();
         assertEquals(row.getCredential(), again.getCredential());

@@ -36,7 +36,7 @@ public class GraphService {
         this.changes = changes;
     }
 
-    /// Everything that ends up downwind of [api], walking consumer edges outward.
+    /// Everything that depends on [api], directly or not.
     @Transactional(readOnly = true)
     public Dtos.ReachDto reach(String api) {
         Dtos.GraphDto graph = build();
@@ -96,8 +96,10 @@ public class GraphService {
         Set<Edge> rawEdges = viaMap.keySet();
 
         Map<String, String> labelByName = new HashMap<>();
+        Set<String> registered = new LinkedHashSet<>();
         for (ApiEntity api : apis.findAll()) {
             names.add(api.getName());
+            registered.add(api.getName());
             if (api.getDisplayName() != null && !api.getDisplayName().isBlank()) {
                 labelByName.put(api.getName(), api.getDisplayName());
             }
@@ -109,9 +111,6 @@ public class GraphService {
             outDeg.merge(e.from(), 1, Integer::sum);
             inDeg.merge(e.to(), 1, Integer::sum);
         }
-        Set<String> registered = new LinkedHashSet<>();
-        apis.findAll().forEach(a -> registered.add(a.getName()));
-
         Map<String, Dtos.GraphNode> nodes = new LinkedHashMap<>();
         for (String name : names) {
             int in = inDeg.getOrDefault(name, 0);
@@ -127,9 +126,9 @@ public class GraphService {
         }
 
         Map<String, Set<String>> brokenConsumersByProvider = new HashMap<>();
+        Set<String> changed = changes.findChangedApiNames();
         for (Edge e : rawEdges) {
-
-            if (!brokenConsumersByProvider.containsKey(e.to())) {
+            if (changed.contains(e.to()) && !brokenConsumersByProvider.containsKey(e.to())) {
                 brokenConsumersByProvider.put(e.to(), brokenConsumers(resolver, e.to()));
             }
         }

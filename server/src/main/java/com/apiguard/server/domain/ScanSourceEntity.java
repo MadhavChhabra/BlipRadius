@@ -20,8 +20,7 @@ public class ScanSourceEntity {
     @Column(nullable = false, unique = true, length = 1024)
     private String url;
 
-    /// Encrypted userinfo (a PAT / app password) for a private repo. Never leaves the server:
-    /// it is re-attached to the URL only when cloning or listing an org.
+    /// Encrypted token or app password for a private repo. Only used to clone it or list its org.
     @Column(length = 2048)
     private String credential;
 

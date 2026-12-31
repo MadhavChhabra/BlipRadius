@@ -3,8 +3,10 @@ package com.apiguard.core.blast;
 import com.apiguard.core.diff.Change;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public final class BlastRadiusResolver {
@@ -53,24 +55,29 @@ public final class BlastRadiusResolver {
     }
 
     private List<ConsumerImpact> downstream(String api, String endpoint, String field, String pointer) {
-        List<ConsumerImpact> hits = new ArrayList<>();
-        Set<String> seen = new LinkedHashSet<>();
+        Map<String, ConsumerImpact> hits = new LinkedHashMap<>();
         for (Edge edge : edges) {
             if (!equalsIgnoreCase(edge.api, api) || !endpointMatches(endpoint, edge.endpoint)) {
                 continue;
             }
-            // An edge with no discovered fields (an Anypoint contract, or a flow with no DataWeave)
-            // matches every field so nothing is missed — but that is an assumption, not evidence,
-            // and callers must be able to tell the two apart.
+            // Edges without field data (contracts, flows with no DataWeave) match every field, and
+            // whole-API edges match every endpoint. Both are reported, but not as confirmed.
             boolean declaresField = edge.fields.contains(field)
                     || (pointer != null && edge.fields.stream().anyMatch(f -> pointerMentions(pointer, f)));
             boolean fieldMatch = field == null || edge.fields.isEmpty() || declaresField;
-            if (fieldMatch && seen.add(edge.consumer.consumer())) {
-                hits.add(edge.consumer.withMatch(field == null ? "*" : field,
-                        field == null || declaresField));
+            if (fieldMatch) {
+                boolean confirmed = field == null ? !isWholeApi(edge.endpoint) : declaresField;
+                // A consumer can have several matching edges. One confirming edge is enough.
+                hits.merge(edge.consumer.consumer(),
+                        edge.consumer.withMatch(field == null ? "*" : field, confirmed),
+                        (known, found) -> known.fieldConfirmed() ? known : found);
             }
         }
-        return hits;
+        return new ArrayList<>(hits.values());
+    }
+
+    private static boolean isWholeApi(String manifestPath) {
+        return manifestPath.equals("*") || manifestPath.equals("* *");
     }
 
     public List<UpstreamRef> upstreamOf(String api, String endpoint, String field) {
@@ -92,7 +99,7 @@ public final class BlastRadiusResolver {
             return false;
         }
 
-        if (manifestPath.equals("*") || manifestPath.equals("* *")) {
+        if (isWholeApi(manifestPath)) {
             return true;
         }
         String[] a = split(changeEndpoint);
@@ -127,9 +134,7 @@ public final class BlastRadiusResolver {
         return list == null ? List.of() : list;
     }
 
-    /// `fieldConfirmed` is false when this consumer was matched only because nothing is known about
-    /// which fields it reads. It is still reported (missing a real break is worse), but it must not
-    /// be presented as "uses this field".
+    /// `fieldConfirmed` is false when the consumer matched without field or endpoint data.
     public record ConsumerImpact(String consumer, String ownerTeam, List<String> reviewers,
                                  String slackChannel, String sourceRepo, String matchedField,
                                  boolean fieldConfirmed) {

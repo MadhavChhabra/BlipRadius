@@ -48,7 +48,7 @@ public class SyncJobService {
             running = true;
             cancelRequested = false;
             long startedAt = System.currentTimeMillis();
-            progress = new Progress("running", "Starting…", 0, 0, List.of(), null, null, startedAt, 0);
+            progress = new Progress("running", "Starting", 0, 0, List.of(), null, null, startedAt, 0);
             runner.submit(() -> run(startedAt));
             return progress;
         }
@@ -58,7 +58,7 @@ public class SyncJobService {
         if (running) {
             cancelRequested = true;
             Progress p = progress;
-            progress = new Progress("running", "Cancelling — finishing the current step…",
+            progress = new Progress("running", "Cancelling after the current step",
                     p.reposDone(), p.reposTotal(), p.repoResults(), null, null, p.startedAt(), 0);
         }
         return progress;
@@ -75,7 +75,7 @@ public class SyncJobService {
             SourcesService.SyncAllResult result = sources.syncAll(new SourcesService.SyncListener() {
                 @Override
                 public void phase(String label) {
-                    publish(label, live, total, startedAt);
+                    publish(cancelRequested ? progress.phase() : label, live, total, startedAt);
                 }
 
                 @Override
@@ -97,7 +97,7 @@ public class SyncJobService {
                     return cancelRequested;
                 }
             });
-            progress = new Progress("done", cancelRequested ? "Cancelled — partial results kept" : "Done",
+            progress = new Progress("done", cancelRequested ? "Cancelled. Partial results were kept." : "Done",
                     snapshot(live).size(), total.get(),
                     snapshot(live), result, null, startedAt, System.currentTimeMillis());
         } catch (Exception e) {

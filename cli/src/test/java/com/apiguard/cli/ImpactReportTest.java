@@ -56,19 +56,37 @@ class ImpactReportTest {
                   "changelog": ""
                 }""";
         String md = ImpactReport.renderMarkdown(parse(response));
-        assertFalse(md.contains("uses `total`"), "an assumption must never read as verified:\n" + md);
+        assertFalse(md.contains("uses `total`"), "unconfirmed field shown as used:\n" + md);
         assertTrue(md.contains("may break **mobile-app**"), md);
-        assertTrue(md.contains("no field-level data"), md);
+        assertTrue(md.contains("No field-level data"), md);
+    }
+
+    @Test
+    void aConsumerKnownOnlyFromAContractMayBreakAndSaysWhy() throws Exception {
+        String md = ImpactReport.renderMarkdown(parse("""
+                {"api": "orders-api",
+                 "summary": {"total": 1, "breaking": 1, "safe": 0, "additive": 0, "impactedConsumers": 1},
+                 "advisory": {"recommendedBump": "MAJOR", "riskScore": 60, "riskLevel": "HIGH"},
+                 "impacts": [
+                   {"change": {"classification": "BREAKING", "kind": "ENDPOINT_REMOVED",
+                               "endpoint": "GET /orders/{id}", "field": null,
+                               "description": "Endpoint removed"},
+                    "downstream": [
+                      {"consumer": "mobile-app", "reviewers": [], "matchedField": "*", "fieldConfirmed": false}],
+                    "upstream": []}
+                 ], "changelog": ""}"""));
+        assertTrue(md.contains("may break **mobile-app**"), md);
+        assertTrue(md.contains("which endpoints it calls is not known"), md);
     }
 
     @Test
     void markdownCarriesRiskBreakingAndConsumers() throws Exception {
         String md = ImpactReport.renderMarkdown(parse(RESPONSE));
-        assertTrue(md.contains("BlipRadius impact — `orders-api`"), md);
+        assertTrue(md.contains("BlipRadius impact: `orders-api`"), md);
         assertTrue(md.contains("Deployment risk: HIGH (72/100)"), md);
         assertTrue(md.contains("**MAJOR** (1.2.0 → 2.0.0)"), md);
-        assertTrue(md.contains("`GET /orders/{id}` — Response field 'total' removed"), md);
-        assertTrue(md.contains("breaks **billing-service** (team billing, review: @carol) — uses `total`"), md);
+        assertTrue(md.contains("`GET /orders/{id}`: Response field 'total' removed"), md);
+        assertTrue(md.contains("breaks **billing-service** (team billing, review: @carol), uses `total`"), md);
         assertTrue(md.contains("<details><summary>Changelog</summary>"), md);
         assertFalse(md.contains("No breaking changes"), "breaking section replaces the all-clear line");
     }
@@ -81,7 +99,7 @@ class ImpactReportTest {
                  "advisory": {"recommendedBump": "MINOR", "riskScore": 5, "riskLevel": "LOW"},
                  "impacts": [], "changelog": ""}""");
         String md = ImpactReport.renderMarkdown(clean);
-        assertTrue(md.contains("✅ No breaking changes."), md);
+        assertTrue(md.contains("No breaking changes."), md);
         assertFalse(md.contains("<details>"), "no changelog block when changelog is empty");
     }
 
@@ -102,7 +120,7 @@ class ImpactReportTest {
                     "upstream": []}
                  ], "changelog": ""}""");
         String md = ImpactReport.renderMarkdown(withReadiness);
-        assertTrue(md.contains("_discovered — no manifest committed_"), md);
+        assertTrue(md.contains("_discovered, no manifest committed_"), md);
         assertTrue(md.contains("last seen 2026-07-15"), md);
     }
 

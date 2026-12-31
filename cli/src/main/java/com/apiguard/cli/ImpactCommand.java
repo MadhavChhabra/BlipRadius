@@ -151,6 +151,6 @@ public final class ImpactCommand implements java.util.concurrent.Callable<Intege
         }
         int nl = s.indexOf('\n');
         String line = nl > 0 ? s.substring(0, nl) : s;
-        return line.length() > 300 ? line.substring(0, 300) + "…" : line;
+        return line.length() > 300 ? line.substring(0, 300) + "..." : line;
     }
 }

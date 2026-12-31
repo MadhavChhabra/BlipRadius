@@ -77,7 +77,7 @@ final class CliOutput {
     private static void printRemediation(Ansi ansi, Change c) {
         String hint = Remediation.forChange(c);
         if (hint != null) {
-            System.out.println("  " + ansi.dim("→ ship it safely: " + hint));
+            System.out.println("  " + ansi.dim("ship it safely: " + hint));
         }
     }
 

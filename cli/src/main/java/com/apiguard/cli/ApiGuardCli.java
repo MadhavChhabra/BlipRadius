@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
         name = "blipradius",
         mixinStandardHelpOptions = true,
         version = "BlipRadius 0.1.0",
-        description = "BlipRadius — see the blast radius of an API change: detect breaking changes, map real dependencies, write changelogs.",
+        description = "Finds breaking API changes and shows which consumers they affect.",
         subcommands = {DiffCommand.class, CheckCommand.class, ScanCommand.class, ImpactCommand.class,
                 ReportCommand.class, InitCommand.class}
 )

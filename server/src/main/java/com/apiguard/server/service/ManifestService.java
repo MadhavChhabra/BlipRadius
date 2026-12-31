@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,7 +37,7 @@ public class ManifestService {
         entity.setSlackChannel(m.slackChannel);
         entity.setSourceRepo(m.sourceRepo);
         entity.setReviewers(m.reviewers);
-        entity.clearEdges();
+        entity.clearScannedEdges();
         if (m.dependsOn != null) {
             for (DependencyManifest.ApiDependency dep : m.dependsOn) {
                 if (dep.endpoints == null) {
@@ -54,6 +56,39 @@ public class ManifestService {
         }
         entity.touch();
         return manifests.save(entity);
+    }
+
+    /// Stores the APIs each consumer holds a contract for. Pass [complete] only when every contract
+    /// was read, because consumers missing from the list then lose theirs.
+    @Transactional
+    public void syncContracts(Map<String, ? extends Collection<String>> apisByConsumer, boolean complete) {
+        Map<String, DependencyManifestEntity> known = new HashMap<>();
+        manifests.findAll().forEach(m -> known.put(m.getConsumer(), m));
+
+        List<DependencyManifestEntity> changed = new ArrayList<>();
+        apisByConsumer.forEach((consumer, apiNames) -> {
+            DependencyManifestEntity entity = known.remove(consumer);
+            if (entity == null) {
+                entity = new DependencyManifestEntity(consumer, null, null, null);
+            }
+            if (entity.setContracts(apiNames, complete)) {
+                changed.add(entity);
+            }
+        });
+        if (complete) {
+            for (DependencyManifestEntity entity : known.values()) {
+                if (!entity.setContracts(List.of(), true)) {
+                    continue;
+                }
+                if (entity.hasEdges() || entity.getSourceRepo() != null) {
+                    changed.add(entity);
+                } else {
+                    manifests.delete(entity);
+                }
+            }
+        }
+        changed.forEach(DependencyManifestEntity::touch);
+        manifests.saveAll(changed);
     }
 
     @Transactional

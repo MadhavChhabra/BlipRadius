@@ -82,10 +82,10 @@ public class SourcesService {
     private static final SyncListener NO_LISTENER = new SyncListener() {
     };
 
-    /// `unchangedRepos` counts repos skipped because their head had not moved. It is reported as a
-    /// number of its own, not only inside `note`, so callers can tell a skipped sync from an empty one.
+    /// `unchangedRepos` counts repos skipped because their HEAD had not moved. `anypointError` is
+    /// set when the Anypoint part failed, and `anypoint` is then null.
     public record SyncAllResult(boolean anypointRan, AnypointSyncService.SyncResult anypoint,
-                                List<RepoResult> repos, int totalApps, int unchangedRepos,
+                                String anypointError, List<RepoResult> repos, int totalApps, int unchangedRepos,
                                 String note) {
     }
 
@@ -101,8 +101,19 @@ public class SourcesService {
         return configured == null || configured.isBlank() ? anypointClient.defaultOrgId() : configured;
     }
 
-    public List<java.util.Map<String, Object>> anypointEnvironments(String orgId) {
-        return anypointClient.environments(orgId);
+    /// Rejects credentials Anypoint does not accept. If Anypoint cannot be reached, they are kept.
+    public void requireAccepted(String clientId, String clientSecret) {
+        try {
+            anypointClient.verify(clientId, clientSecret);
+        } catch (AnypointClient.RejectedException e) {
+            throw new IllegalArgumentException(e.getMessage());
+        } catch (RuntimeException e) {
+            log.warn("Could not check the Anypoint credentials: {}", AnypointClient.reason(e));
+        }
+    }
+
+    public AnypointSyncService.Access anypointAccess(String orgId) {
+        return anypointSync.access(orgId);
     }
 
     public Status status() {
@@ -143,8 +154,7 @@ public class SourcesService {
         return status();
     }
 
-    // A token pasted into the URL is the documented way to reach a private repo, so it must be
-    // accepted — but it is a credential, and it never belongs in the URL we store, return or log.
+    // The token is stored separately, so the URL we keep, return and log never contains it.
     public static String stripUserInfo(String url) {
         return url == null ? "" : url.replaceFirst("^(https?://)[^@/]+@", "$1");
     }
@@ -163,7 +173,7 @@ public class SourcesService {
                 : url.replaceFirst("^(https?://)", "$1" + java.util.regex.Matcher.quoteReplacement(userInfo) + "@");
     }
 
-    /// The URL actually handed to git / the SCM API, with any stored credential re-attached.
+    /// The URL with its stored credential, for git and the SCM API.
     private String scanUrlOf(ScanSourceEntity source) {
         String credential = source.getCredential();
         if (credential == null || credential.isBlank()) {
@@ -172,14 +182,13 @@ public class SourcesService {
         try {
             return withUserInfo(source.getUrl(), cipher.decrypt(credential));
         } catch (RuntimeException e) {
-            log.warn("Stored credential for {} could not be decrypted (encryption key changed?) — "
+            log.warn("Stored credential for {} could not be decrypted (encryption key changed?). "
                     + "re-add the repo with its token.", source.getUrl());
             return source.getUrl();
         }
     }
 
-    /// Splits credentials out of rows written before the credential column existed, so no plaintext
-    /// token survives a restart. Idempotent — rows already clean are untouched.
+    /// Moves tokens out of URLs saved before the credential column existed. Safe to run again.
     @org.springframework.context.event.EventListener(
             org.springframework.boot.context.event.ApplicationReadyEvent.class)
     @org.springframework.transaction.annotation.Transactional
@@ -197,7 +206,7 @@ public class SourcesService {
         }
         if (moved > 0) {
             log.info("Moved {} repo credential(s) out of the stored URL{}.", moved,
-                    cipher.isConfigured() ? " and encrypted them" : " (no encryption key — re-add the token)");
+                    cipher.isConfigured() ? " and encrypted them" : " (no encryption key, add the token again)");
         }
     }
 
@@ -208,18 +217,20 @@ public class SourcesService {
     public SyncAllResult syncAll(SyncListener listener) {
 
         AnypointSyncService.SyncResult anypoint = null;
+        String anypointError = null;
         boolean anypointRan = false;
         if (anypointClient.isEnabled()) {
             anypointRan = true;
-            listener.phase("Syncing Anypoint catalog + contracts…");
+            listener.phase("Connecting to Anypoint");
             try {
-                anypoint = anypointSync.sync();
+                anypoint = anypointSync.sync(listener::phase, listener::isCancelled);
             } catch (RuntimeException e) {
-                log.warn("Anypoint sync failed during Sync-everything: {}", e.getMessage());
+                anypointError = AnypointClient.reason(e);
+                log.warn("Anypoint sync failed during Sync-everything: {} ({})", anypointError, e.toString());
             }
         }
 
-        listener.phase("Listing repos…");
+        listener.phase("Listing repos");
         List<RepoResult> repoResults = new ArrayList<>();
         List<ScanTask> tasks = new ArrayList<>();
         Set<String> seen = new HashSet<>();
@@ -228,7 +239,7 @@ public class SourcesService {
             if (listener.isCancelled()) {
                 break;
             }
-            // Displayed rows stay credential-free; only the scan URL carries the token.
+            // Only the scan URL carries the token.
             String url = source.getUrl();
             String scanUrl = scanUrlOf(source);
             var org = scmOrg.parse(scanUrl);
@@ -259,7 +270,7 @@ public class SourcesService {
         }
 
         listener.planned(tasks.size());
-        listener.phase(tasks.isEmpty() ? "No repos to scan" : "Scanning " + tasks.size() + " repo(s)…");
+        listener.phase(tasks.isEmpty() ? "No repos to scan" : "Scanning " + tasks.size() + " repo(s)");
         Map<String, List<String>> undeclaredByApp = new LinkedHashMap<>();
         Map<String, List<String>> driftByApp = new LinkedHashMap<>();
         List<String> unchangedRepos = new ArrayList<>();
@@ -268,18 +279,17 @@ public class SourcesService {
         recordPerSourceOutcome(repoResults.stream()
                 .filter(r -> !unchangedRepos.contains(r.url()))
                 .toList());
-        String note = buildNote(anypointRan, anypoint, repoResults, totalApps, duplicates,
+        String note = buildNote(repoResults, totalApps, duplicates,
                 undeclaredByApp, driftByApp, unchangedRepos.size());
         log.info("Sync everything: anypointRan={} repos={} totalMuleApps={} duplicatesSkipped={} "
                         + "undeclaredApps={} configDriftApps={}",
                 anypointRan, repoResults.size(), totalApps, duplicates,
                 undeclaredByApp.size(), driftByApp.size());
-        return new SyncAllResult(anypointRan, anypoint, repoResults, totalApps,
+        return new SyncAllResult(anypointRan, anypoint, anypointError, repoResults, totalApps,
                 unchangedRepos.size(), note);
     }
 
-    /// Folds each run's results back onto the registered source so the Sources list can say what a
-    /// repo last contributed. An org URL aggregates every repo it expanded to.
+    /// Saves each run's results on its source. An org URL adds up the repos it expanded to.
     private void recordPerSourceOutcome(List<RepoResult> results) {
         if (results.isEmpty()) {
             return;
@@ -328,8 +338,7 @@ public class SourcesService {
         return s.endsWith(".git") ? s.substring(0, s.length() - 4) : s;
     }
 
-    /// HEAD of every task's remote, resolved in parallel. Null means "could not tell" — those
-    /// always get a full scan, so the optimisation can never silently drop a repo.
+    /// Remote HEAD of every task. Null means unknown, and those are always scanned.
     private List<String> currentHeads(List<ScanTask> tasks, ExecutorService pool) {
         if (!incrementalScan) {
             return tasks.stream().map(t -> (String) null).toList();
@@ -383,8 +392,7 @@ public class SourcesService {
         int threads = Math.max(1, Math.min(scanParallelism, tasks.size()));
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         int totalApps = 0;
-        // Cloning a repo that has not moved since the last successful scan buys nothing, and on a
-        // hundred-repo org it is most of the runtime. ls-remote costs one round trip to decide.
+        // Skip repos whose HEAD has not moved. One ls-remote is much cheaper than a clone.
         List<String> heads = currentHeads(tasks, pool);
         try {
             List<Future<List<MuleScan>>> futures = new ArrayList<>();
@@ -447,16 +455,12 @@ public class SourcesService {
         return totalApps;
     }
 
-    private static String buildNote(boolean anypointRan, AnypointSyncService.SyncResult anypoint,
-                                    List<RepoResult> repos, int totalApps, int duplicates,
+    private static String buildNote(List<RepoResult> repos, int totalApps, int duplicates,
                                     Map<String, List<String>> undeclaredByApp,
                                     Map<String, List<String>> driftByApp,
                                     int unchanged) {
         List<String> failed = repos.stream().filter(r -> r.error() != null).map(RepoResult::url).toList();
         StringBuilder sb = new StringBuilder();
-        if (anypointRan && anypoint == null) {
-            sb.append("Anypoint sync failed (check scopes / rate limit). ");
-        }
         if (!failed.isEmpty()) {
             sb.append(failed.size()).append(" repo(s) could not be scanned. ");
         }
@@ -464,13 +468,10 @@ public class SourcesService {
             sb.append(duplicates).append(" duplicate repo(s) skipped (already covered by an org URL). ");
         }
         if (unchanged > 0) {
-            sb.append(unchanged).append(" repo(s) unchanged since the last sync — kept as they were. ");
+            sb.append(unchanged).append(" repo(s) unchanged since the last sync. ");
         }
         if (totalApps == 0 && unchanged == 0 && !repos.isEmpty()) {
             sb.append("No Mule projects found in the repos (need pom.xml + src/main/mule). ");
-        }
-        if (anypoint != null && anypoint.rateLimited()) {
-            sb.append("Anypoint rate-limited — re-run if anything looks missing. ");
         }
         if (!undeclaredByApp.isEmpty()) {
             sb.append(undeclaredByApp.size())

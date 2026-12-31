@@ -13,9 +13,13 @@ class ApiLayerTest {
         assertEquals(ApiLayer.PROCESS, ApiLayer.classify("gm-micorp-papi"));
         assertEquals(ApiLayer.EXPERIENCE, ApiLayer.classify("orders-exp-api"));
         assertEquals(ApiLayer.EXPERIENCE, ApiLayer.classify("mobile-eapi"));
+        assertEquals(ApiLayer.SYSTEM, ApiLayer.classify("orders-s-api"));
+        assertEquals(ApiLayer.PROCESS, ApiLayer.classify("orders-p-api"));
+        assertEquals(ApiLayer.EXPERIENCE, ApiLayer.classify("orders-e-api"));
         assertEquals(ApiLayer.APP, ApiLayer.classify("Test MiCorp Application"));
         assertEquals(ApiLayer.APP, ApiLayer.classify("health-app"));
         assertEquals(ApiLayer.UNKNOWN, ApiLayer.classify("american-flights-apis"));
+        assertEquals(ApiLayer.UNKNOWN, ApiLayer.classify("maps-api"));
     }
 
     @Test

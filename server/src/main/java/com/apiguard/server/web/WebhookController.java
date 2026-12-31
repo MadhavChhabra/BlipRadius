@@ -81,7 +81,7 @@ public class WebhookController {
             String headSha = payload.path("pull_request").path("head").path("sha").asText(null);
 
             if (specPath == null || specPath.isBlank() || repo == null) {
-                log.info("Webhook received for {}#{} but no spec-path configured — skipping analysis.", repo, prNumber);
+                log.info("Webhook received for {}#{} but no spec-path configured. Skipping analysis.", repo, prNumber);
                 return ResponseEntity.accepted().body("received; analysis skipped (configure apiguard.webhook.spec-path)");
             }
 

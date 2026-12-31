@@ -24,7 +24,7 @@ class ChangelogGeneratorTest {
         String md = new ChangelogGenerator().generate(changes, "v2.0.0 (2026-07-11)");
 
         assertTrue(md.contains("## v2.0.0 (2026-07-11)"), md);
-        assertTrue(md.contains("⚠️ Breaking Changes"), md);
+        assertTrue(md.contains("### Breaking changes"), md);
         assertTrue(md.contains("### Added"), md);
         assertTrue(md.contains("customerId"), md);
         assertTrue(md.contains("Ship it safely:"), "should include remediation guidance\n" + md);

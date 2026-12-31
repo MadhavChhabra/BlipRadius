@@ -6,6 +6,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class AnypointCredentials {
 
+    private final String defaultOrgId;
+    private final String defaultEnvironment;
     private volatile String clientId;
     private volatile String clientSecret;
     private volatile String orgId;
@@ -19,27 +21,24 @@ public class AnypointCredentials {
             @Value("${apiguard.anypoint.environment:}") String environment) {
         this.clientId = clientId;
         this.clientSecret = clientSecret;
+        this.defaultOrgId = orgId;
+        this.defaultEnvironment = environment;
         this.orgId = orgId;
         this.environment = environment;
     }
 
+    /// A blank organization or environment falls back to the server configuration, not to the
+    /// previous connection.
     public synchronized void update(String clientId, String clientSecret, String orgId, String environment) {
         this.clientId = clientId;
         this.clientSecret = clientSecret;
-
-        if (notBlank(orgId)) {
-            this.orgId = orgId;
-        }
-        if (notBlank(environment)) {
-            this.environment = environment;
-        }
+        this.orgId = notBlank(orgId) ? orgId : defaultOrgId;
+        this.environment = notBlank(environment) ? environment : defaultEnvironment;
         onChange.run();
     }
 
     public void clear() {
-        this.clientId = null;
-        this.clientSecret = null;
-        onChange.run();
+        update(null, null, null, null);
     }
 
     public void setOnChange(Runnable onChange) {

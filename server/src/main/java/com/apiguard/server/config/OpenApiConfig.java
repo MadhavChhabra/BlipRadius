@@ -7,8 +7,7 @@ import org.springframework.boot.info.BuildProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/// Names BlipRadius' own REST API in the generated docs, so anyone wiring it into CI sees what
-/// they are actually calling instead of springdoc's "OpenAPI definition v0" placeholder.
+/// Title and description for the generated API docs.
 @Configuration
 public class OpenApiConfig {
 

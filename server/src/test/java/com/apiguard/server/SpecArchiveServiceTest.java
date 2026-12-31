@@ -73,8 +73,7 @@ class SpecArchiveServiceTest {
 
     @Test
     void refusesAnArchiveThatExpandsPastTheSizeCap() throws IOException {
-        // ~1 KB of zeroes compresses to almost nothing but expands past the cap when repeated:
-        // the classic zip bomb the extractor must refuse rather than write to disk.
+        // Zeroes compress to almost nothing but expand past the limit.
         String chunk = "0".repeat(1024 * 1024);
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         try (ZipOutputStream zos = new ZipOutputStream(bos)) {

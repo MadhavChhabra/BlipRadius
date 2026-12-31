@@ -20,7 +20,7 @@ public class AnypointController {
     @GetMapping("/api/anypoint/links")
     public LinksDto links(@RequestParam(required = false) String api) {
         String base = client.baseUrl();
-        String org = creds.orgId();
+        String org = organization();
         if (base == null || org == null || org.isBlank()) {
             return new LinksDto(null, null, null);
         }
@@ -35,6 +35,18 @@ public class AnypointController {
                 : base + "/apiplatform/" + org + "/#/apis/all?search=" + encApi;
         String designCenter = base + "/designcenter/";
         return new LinksDto(exchange, apiManager, designCenter);
+    }
+
+    private String organization() {
+        String configured = creds.orgId();
+        if ((configured != null && !configured.isBlank()) || !client.isEnabled()) {
+            return configured;
+        }
+        try {
+            return client.defaultOrgId();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     public record LinksDto(String exchange, String apiManager, String designCenter) {

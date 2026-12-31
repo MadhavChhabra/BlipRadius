@@ -49,7 +49,7 @@ class SourcesServiceTest {
         assertTrue(!stored.getCredential().contains("ghp_secrettoken123"),
                 "the credential column must be encrypted, not plaintext");
 
-        // Removing by the clean URL (the only one the user can see) must work.
+        // Users only see the clean URL, so removing by it has to work.
         sources.removeRepo(clean);
         assertTrue(repoRepository.findByUrl(clean).isEmpty());
     }

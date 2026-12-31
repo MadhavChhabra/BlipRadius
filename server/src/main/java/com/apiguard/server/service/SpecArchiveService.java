@@ -39,6 +39,9 @@ public class SpecArchiveService {
                         "No RAML or OpenAPI spec found in the zip. Upload an Exchange RAML/OAS asset.");
             }
             return flatten(root);
+        } catch (SpecLoader.SpecLoadException e) {
+            // Use the file name inside the zip, not the temp path.
+            throw new SpecLoader.SpecLoadException(e.getMessage().replace(tmp + java.io.File.separator, ""));
         } catch (IOException e) {
             throw new IllegalArgumentException("Could not read the uploaded zip: " + e.getMessage());
         } finally {
@@ -78,8 +81,7 @@ public class SpecArchiveService {
     public static final int MAX_ENTRIES = 2000;
     public static final long MAX_TOTAL_BYTES = 64L * 1024 * 1024;
 
-    // An Exchange asset is a handful of small text files. Caps keep a malicious or corrupt
-    // archive (zip bomb, path traversal) from filling the disk of a shared server.
+    // Limits against zip bombs and path traversal.
     private void unzip(InputStream in, Path target) throws IOException {
         long written = 0;
         int entries = 0;
@@ -89,7 +91,7 @@ public class SpecArchiveService {
             while ((entry = zip.getNextEntry()) != null) {
                 if (++entries > MAX_ENTRIES) {
                     throw new IllegalArgumentException(
-                            "Archive has more than " + MAX_ENTRIES + " entries — refusing to extract it.");
+                            "Archive has more than " + MAX_ENTRIES + " entries, so it was not extracted.");
                 }
                 Path resolved = target.resolve(entry.getName()).normalize();
                 if (!resolved.startsWith(target)) {
@@ -106,7 +108,7 @@ public class SpecArchiveService {
                             if (written > MAX_TOTAL_BYTES) {
                                 throw new IllegalArgumentException(
                                         "Archive expands beyond " + (MAX_TOTAL_BYTES / (1024 * 1024))
-                                                + " MB — refusing to extract it.");
+                                                + " MB, so it was not extracted.");
                             }
                             out.write(buffer, 0, read);
                         }

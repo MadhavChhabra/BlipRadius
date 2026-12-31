@@ -6,12 +6,19 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
@@ -26,6 +33,7 @@ public class AnypointClient {
 
     private String cachedToken;
     private Instant tokenExpiry = Instant.EPOCH;
+    private volatile String cachedOrgId;
 
     private static final int MAX_RETRIES = 5;
     private final int maxRetries;
@@ -57,6 +65,7 @@ public class AnypointClient {
     public synchronized void invalidate() {
         cachedToken = null;
         tokenExpiry = Instant.EPOCH;
+        cachedOrgId = null;
     }
 
     public String baseUrl() {
@@ -74,24 +83,50 @@ public class AnypointClient {
         if (!creds.isConfigured()) {
             throw new AnypointException("Anypoint credentials are not set.");
         }
-        @SuppressWarnings("unchecked")
-        Map<String, Object> resp = withRetry(() -> http.post()
-                .uri("/accounts/api/v2/oauth2/token")
-                .body(Map.of("grant_type", "client_credentials",
-                        "client_id", creds.clientId(), "client_secret", creds.clientSecret()))
-                .retrieve()
-                .body(Map.class));
-        if (resp == null || resp.get("access_token") == null) {
-            throw new AnypointException("Anypoint token request returned no access_token");
-        }
+        Map<String, Object> resp = login(creds.clientId(), creds.clientSecret());
         cachedToken = resp.get("access_token").toString();
         long expiresIn = resp.get("expires_in") instanceof Number n ? n.longValue() : 3000;
         tokenExpiry = Instant.now().plusSeconds(Math.max(60, expiresIn - 60));
         return cachedToken;
     }
 
+    /// Checks the credentials against Anypoint.
+    public void verify(String clientId, String clientSecret) {
+        login(clientId, clientSecret);
+    }
+
     @SuppressWarnings("unchecked")
+    private Map<String, Object> login(String clientId, String clientSecret) {
+        Map<String, Object> resp;
+        try {
+            resp = withRetry(true, () -> http.post()
+                    .uri("/accounts/api/v2/oauth2/token")
+                    .body(Map.of("grant_type", "client_credentials",
+                            "client_id", clientId, "client_secret", clientSecret))
+                    .retrieve()
+                    .body(Map.class));
+        } catch (HttpClientErrorException.BadRequest | HttpClientErrorException.Unauthorized
+                 | HttpClientErrorException.Forbidden e) {
+            throw new RejectedException();
+        }
+        if (resp == null || resp.get("access_token") == null) {
+            throw new AnypointException("Anypoint token request returned no access_token");
+        }
+        return resp;
+    }
+
+    /// The organization the Connected App belongs to, cached per set of credentials.
     public String defaultOrgId() {
+        String known = cachedOrgId;
+        if (known == null) {
+            known = readDefaultOrgId();
+            cachedOrgId = known;
+        }
+        return known;
+    }
+
+    @SuppressWarnings("unchecked")
+    private String readDefaultOrgId() {
         Map<String, Object> me = get("/accounts/api/me", Map.class);
         if (me == null) {
             throw new AnypointException("Could not read /accounts/api/me");
@@ -124,78 +159,140 @@ public class AnypointClient {
         return out;
     }
 
+    private static final int API_MANAGER_PAGE = 100;
+
+    /// Every API instance in the environment. API Manager returns at most 100 assets a page.
     @SuppressWarnings("unchecked")
     public List<Map<String, Object>> apis(String orgId, String envId) {
-        Map<String, Object> resp = get(
-                "/apimanager/api/v1/organizations/" + orgId + "/environments/" + envId + "/apis", Map.class);
         List<Map<String, Object>> out = new ArrayList<>();
-        if (resp == null) {
-            return out;
-        }
-        if (resp.get("assets") instanceof List<?> assets) {
-            for (Object a : assets) {
-                if (a instanceof Map<?, ?> asset && asset.get("apis") instanceof List<?> apis) {
-                    String assetId = str(asset.get("assetId"));
-                    for (Object api : apis) {
-                        if (api instanceof Map<?, ?> apiMap) {
-                            Map<String, Object> m = new java.util.HashMap<>((Map<String, Object>) apiMap);
-                            m.putIfAbsent("assetId", assetId);
-                            out.add(m);
-                        }
+        for (Map<String, Object> asset : pages(environmentPath(orgId, envId) + "/apis", "assets")) {
+            if (asset.get("apis") instanceof List<?> instances) {
+                for (Object api : instances) {
+                    if (api instanceof Map<?, ?> apiMap) {
+                        Map<String, Object> m = new java.util.HashMap<>((Map<String, Object>) apiMap);
+                        m.putIfAbsent("assetId", asset.get("assetId"));
+                        m.putIfAbsent("exchangeAssetName", asset.get("exchangeAssetName"));
+                        out.add(m);
                     }
-                }
-            }
-        } else if (resp.get("apis") instanceof List<?> apis) {
-            for (Object api : apis) {
-                if (api instanceof Map<?, ?> apiMap) {
-                    out.add((Map<String, Object>) apiMap);
                 }
             }
         }
         return out;
     }
 
-    @SuppressWarnings("unchecked")
     public List<Map<String, Object>> contracts(String orgId, String envId, String apiInstanceId) {
-        Map<String, Object> resp = get("/apimanager/api/v1/organizations/" + orgId
-                + "/environments/" + envId + "/apis/" + apiInstanceId + "/contracts", Map.class);
+        return pages(environmentPath(orgId, envId) + "/apis/" + apiInstanceId + "/contracts", "contracts");
+    }
+
+    /// Whether these credentials may read API Manager in the environment.
+    public boolean canReadApis(String orgId, String envId) {
+        try {
+            get(environmentPath(orgId, envId) + "/apis?limit=1&offset=0", Map.class);
+            return true;
+        } catch (RuntimeException e) {
+            if (isDenied(e)) {
+                return false;
+            }
+            throw e;
+        }
+    }
+
+    private static String environmentPath(String orgId, String envId) {
+        return "/apimanager/api/v1/organizations/" + orgId + "/environments/" + envId;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> pages(String path, String key) {
         List<Map<String, Object>> out = new ArrayList<>();
-        if (resp != null && resp.get("contracts") instanceof List<?> contracts) {
-            for (Object c : contracts) {
-                if (c instanceof Map<?, ?> m) {
+        int offset = 0;
+        while (true) {
+            Map<String, Object> resp = get(path + "?limit=" + API_MANAGER_PAGE + "&offset=" + offset, Map.class);
+            if (resp == null || !(resp.get(key) instanceof List<?> rows) || rows.isEmpty()) {
+                return out;
+            }
+            for (Object row : rows) {
+                if (row instanceof Map<?, ?> m) {
                     out.add((Map<String, Object>) m);
                 }
             }
+            offset += rows.size();
+            boolean last = resp.get("total") instanceof Number total
+                    ? offset >= total.intValue()
+                    : rows.size() < API_MANAGER_PAGE;
+            if (last) {
+                return out;
+            }
         }
-        return out;
     }
 
     private static final int EXCHANGE_PAGE = 250;
     private static final int EXCHANGE_MAX_PAGES = 40;
+    private static final int EXCHANGE_PARALLEL_PAGES = 5;
 
-    @SuppressWarnings("unchecked")
+    /// Every API asset in Exchange. There is no total and a page takes seconds, so pages are read
+    /// in small parallel batches until one comes back short.
     public List<Map<String, Object>> exchangeAssets(String orgId) {
-
-        java.util.LinkedHashMap<String, Map<String, Object>> byAsset = new java.util.LinkedHashMap<>();
-        for (int page = 0; page < EXCHANGE_MAX_PAGES; page++) {
-            List<?> raw = get("/exchange/api/v2/assets?organizationId=" + orgId
-                    + "&types=rest-api&types=http-api&types=rest-api-spec&types=soap-api"
-                    + "&limit=" + EXCHANGE_PAGE + "&offset=" + (page * EXCHANGE_PAGE), List.class);
-            if (raw == null || raw.isEmpty()) {
-                break;
-            }
-            for (Object o : raw) {
-                if (o instanceof Map<?, ?> m) {
-                    Map<String, Object> asset = (Map<String, Object>) m;
-                    String key = str(asset.get("groupId")) + ":" + str(asset.get("assetId"));
-                    byAsset.putIfAbsent(key, asset);
+        Map<String, Map<String, Object>> byAsset = new java.util.LinkedHashMap<>();
+        ExecutorService pool = Executors.newFixedThreadPool(EXCHANGE_PARALLEL_PAGES);
+        try {
+            for (int page = 0; page < EXCHANGE_MAX_PAGES; page += EXCHANGE_PARALLEL_PAGES) {
+                List<Future<List<Map<String, Object>>>> wave = new ArrayList<>();
+                for (int i = 0; i < EXCHANGE_PARALLEL_PAGES; i++) {
+                    int offset = (page + i) * EXCHANGE_PAGE;
+                    wave.add(pool.submit(() -> exchangePage(orgId, offset)));
+                }
+                boolean last = false;
+                for (Future<List<Map<String, Object>>> f : wave) {
+                    List<Map<String, Object>> assets = await(f);
+                    for (Map<String, Object> asset : assets) {
+                        byAsset.putIfAbsent(asset.get("groupId") + ":" + asset.get("assetId"), asset);
+                    }
+                    last |= assets.size() < EXCHANGE_PAGE;
+                }
+                if (last) {
+                    return new ArrayList<>(byAsset.values());
                 }
             }
-            if (raw.size() < EXCHANGE_PAGE) {
-                break;
+            log.warn("Exchange holds more than {} APIs; the rest were not read.",
+                    EXCHANGE_MAX_PAGES * EXCHANGE_PAGE);
+            return new ArrayList<>(byAsset.values());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    // Pages are over a megabyte, so keep only the fields the sync uses.
+    private List<Map<String, Object>> exchangePage(String orgId, int offset) {
+        List<?> raw = get("/exchange/api/v2/assets?organizationId=" + orgId
+                + "&types=rest-api&types=http-api&types=rest-api-spec&types=soap-api"
+                + "&limit=" + EXCHANGE_PAGE + "&offset=" + offset, List.class);
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (raw != null) {
+            for (Object o : raw) {
+                if (o instanceof Map<?, ?> asset) {
+                    Map<String, Object> slim = new java.util.HashMap<>();
+                    for (String key : List.of("groupId", "assetId", "version", "name")) {
+                        slim.put(key, asset.get(key));
+                    }
+                    if (asset.get("files") instanceof List<?>) {
+                        slim.put("files", filesOf(asset));
+                    }
+                    out.add(slim);
+                }
             }
         }
-        return new ArrayList<>(byAsset.values());
+        return out;
+    }
+
+    private static <T> T await(Future<T> f) {
+        try {
+            return f.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AnypointException("The Exchange read was interrupted.");
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof RuntimeException r ? r : new AnypointException(String.valueOf(e.getCause()));
+        }
     }
 
     public record ExchangeDep(String assetId, String name) {
@@ -221,8 +318,12 @@ public class AnypointClient {
     @SuppressWarnings("unchecked")
     public List<AssetFile> assetFiles(String groupId, String assetId, String version) {
         Map<String, Object> asset = get("/exchange/api/v2/assets/" + groupId + "/" + assetId + "/" + version, Map.class);
+        return asset == null ? List.of() : filesOf(asset);
+    }
+
+    private static List<AssetFile> filesOf(Map<?, ?> asset) {
         List<AssetFile> out = new ArrayList<>();
-        if (asset != null && asset.get("files") instanceof List<?> list) {
+        if (asset.get("files") instanceof List<?> list) {
             for (Object f : list) {
                 if (f instanceof Map<?, ?> fm) {
                     out.add(new AssetFile(str(fm.get("classifier")), str(fm.get("packaging")),
@@ -238,7 +339,8 @@ public class AnypointClient {
             return null;
         }
         try {
-            return withRetry(() -> http.get()
+            // File storage is not the Anypoint API, so the request limit does not apply.
+            return withRetry(false, () -> http.get()
                     .uri(java.net.URI.create(externalLink))
                     .retrieve()
                     .body(byte[].class));
@@ -249,7 +351,8 @@ public class AnypointClient {
     }
 
     private <T> T get(String uri, Class<T> type) {
-        return withRetry(() -> http.get().uri(uri).headers(this::auth).retrieve().body(type));
+        token(); // Fetched up front so a token failure is not retried again as a failed read.
+        return withRetry(true, () -> http.get().uri(uri).headers(this::auth).retrieve().body(type));
     }
 
     private void auth(HttpHeaders headers) {
@@ -282,10 +385,15 @@ public class AnypointClient {
         }
     }
 
-    private <T> T withRetry(Supplier<T> call) {
+    private static final int MAX_FAULT_RETRIES = 2;
+
+    private <T> T withRetry(boolean throttled, Supplier<T> call) {
         int attempt = 0;
+        int faults = 0;
         while (true) {
-            throttle();
+            if (throttled) {
+                throttle();
+            }
             try {
                 return call.get();
             } catch (HttpClientErrorException.TooManyRequests e) {
@@ -297,8 +405,44 @@ public class AnypointClient {
                 log.warn("Anypoint rate limit hit; backing off {} ms (retry {}/{})", waitMs, attempt + 1, maxRetries);
                 sleepMs(waitMs);
                 attempt++;
+            } catch (HttpServerErrorException | ResourceAccessException e) {
+                // Retry dropped connections, or one failure would lose an API's consumers.
+                if (faults >= MAX_FAULT_RETRIES || neverConnected(e)) {
+                    throw e;
+                }
+                sleepMs(400L << faults++);
             }
         }
+    }
+
+    private static boolean neverConnected(RuntimeException e) {
+        return e.getCause() instanceof java.net.ConnectException
+                || e.getCause() instanceof java.net.UnknownHostException;
+    }
+
+    public static boolean isDenied(Throwable e) {
+        return e instanceof HttpClientErrorException.Forbidden
+                || e instanceof HttpClientErrorException.Unauthorized;
+    }
+
+    /// Readable reason for a failed call. Never includes the response body.
+    public static String reason(Throwable e) {
+        if (e instanceof AnypointException) {
+            return e.getMessage();
+        }
+        if (isDenied(e)) {
+            return "The Connected App is not allowed to read this.";
+        }
+        if (e instanceof HttpClientErrorException.TooManyRequests) {
+            return "Anypoint limited the request rate.";
+        }
+        if (e instanceof RestClientResponseException r) {
+            return "Anypoint answered with an error (" + r.getStatusCode().value() + ").";
+        }
+        if (e instanceof ResourceAccessException) {
+            return "Anypoint could not be reached.";
+        }
+        return "Anypoint sent an answer that could not be read.";
     }
 
     private static long retryAfterMillis(HttpClientErrorException e, int attempt) {
@@ -347,11 +491,13 @@ public class AnypointClient {
         return o == null ? null : o.toString();
     }
 
-    private static boolean notBlank(String s) {
-        return s != null && !s.isBlank();
+    public static final class RejectedException extends AnypointException {
+        RejectedException() {
+            super("Anypoint did not accept this client ID and secret.");
+        }
     }
 
-    public static final class AnypointException extends RuntimeException {
+    public static class AnypointException extends RuntimeException {
         public AnypointException(String message) {
             super(message);
         }

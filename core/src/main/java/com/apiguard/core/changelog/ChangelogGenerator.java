@@ -13,7 +13,7 @@ import java.util.Map;
 public final class ChangelogGenerator {
 
     private enum Category {
-        BREAKING("⚠️ Breaking Changes"),
+        BREAKING("Breaking changes"),
         ADDED("Added"),
         CHANGED("Changed"),
         REMOVED("Removed"),
@@ -73,7 +73,7 @@ public final class ChangelogGenerator {
     private String line(Change change) {
         StringBuilder sb = new StringBuilder();
         if (change.endpoint() != null) {
-            sb.append("**`").append(change.endpoint()).append("`** — ");
+            sb.append("**`").append(change.endpoint()).append("`**: ");
         }
         sb.append(change.description() != null ? change.description() : change.kind().label());
         String remediation = Remediation.forChange(change);

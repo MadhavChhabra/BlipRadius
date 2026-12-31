@@ -82,7 +82,7 @@ class RequestHardeningTest {
 
     @Test
     void cloneUrlsThatLookLikeGitOptionsAreRejected() {
-        // `--upload-pack=…` would otherwise reach `git clone` as an option and run a command.
+        // `git clone` would read `--upload-pack=...` as an option.
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> RepoFetchService.requireSafeCloneUrl("--upload-pack=touch pwned.git"));
         assertTrue(e.getMessage().contains("-"), e.getMessage());

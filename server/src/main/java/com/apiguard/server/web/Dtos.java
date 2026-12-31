@@ -100,9 +100,8 @@ public final class Dtos {
     public record ScanResultDto(int apps, List<MuleScanDto> scans) {
     }
 
-    /// `confirmedCount` is the subset of `consumerCount` where discovered lineage proves the
-    /// consumer reads this field; the rest are consumers we have no field-level data for.
-    /// `side` is "response" (consumers read this field) or "request" (callers must send it).
+    /// `confirmedCount` is the part of `consumerCount` known to read this field.
+    /// `side` is "response" (consumers read it) or "request" (callers send it).
     public record PropagationField(String endpoint, String field, String side,
                                    int consumerCount, int confirmedCount,
                                    List<ConsumerDto> downstream, List<UpstreamDto> upstream) {
@@ -133,17 +132,14 @@ public final class Dtos {
                             boolean endpointLevel, boolean fieldLevel) {
     }
 
-    /// How much of the estate is understood well enough to answer a field-level question.
-    /// An Anypoint contract only proves app-to-app; endpoint and field detail come from repo scans,
-    /// so this is the number that tells a user what registering more repos would buy them.
+    /// How much of the estate is known per endpoint or per field, rather than only app to app.
     public record GraphCoverage(int dependencies, int endpointLevel, int fieldLevel) {
     }
 
     public record GraphDto(List<GraphNode> nodes, List<GraphEdge> edges, GraphCoverage coverage) {
     }
 
-    /// Who is downwind of an API: `direct` consumers call it, `transitive` are further out and
-    /// affected only if their own providers pass the change along — worth telling, not blaming.
+    /// `direct` consumers call the API. `transitive` ones are further away.
     public record ReachDto(String api, List<String> direct, List<String> transitive) {
     }
 }
