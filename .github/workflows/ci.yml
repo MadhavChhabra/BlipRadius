@@ -58,6 +58,10 @@ jobs:
       - name: Analyze
         run: flutter analyze
       - name: Test
-        run: flutter test
+        id: test
+        run: flutter test --file-reporter json:test-results.json
+      - name: Name the failed tests
+        if: failure() && steps.test.outcome == 'failure'
+        run: dart tool/report_failed_tests.dart test-results.json
       - name: Build web bundle
         run: flutter build web --release --web-renderer canvaskit --no-web-resources-cdn
