@@ -32,13 +32,13 @@ class InitCommandTest {
         assertTrue(cfg.contains("api: orders-exp-api"), cfg);
         assertTrue(cfg.contains("spec: src/main/resources/api/orders.raml"), cfg);
         assertTrue(cfg.contains("server: https://blipradius.example"), cfg);
-        assertTrue(cfg.contains("apiKeySecret: WAKEGRAPH_API_KEY"), cfg);
+        assertTrue(cfg.contains("apiKeySecret: BLIPRADIUS_API_KEY"), cfg);
 
         String wf = Files.readString(workflow);
         assertTrue(wf.contains("on:") && wf.contains("pull_request:"), wf);
         assertTrue(wf.contains("- 'src/main/resources/api/orders.raml'"), wf);
         assertTrue(wf.contains("api: orders-exp-api"), wf);
-        assertTrue(wf.contains("secrets.WAKEGRAPH_API_KEY"), wf);
+        assertTrue(wf.contains("secrets.BLIPRADIUS_API_KEY"), wf);
     }
 
     @Test
@@ -58,7 +58,7 @@ class InitCommandTest {
         assertTrue(body.contains("java -jar blipradius.jar impact"), body);
         assertTrue(body.contains("--api orders-exp-api"), body);
         assertTrue(body.contains("BITBUCKET_PR_DESTINATION_BRANCH"), body);
-        assertTrue(body.contains("WAKEGRAPH_API_KEY"), body);
+        assertTrue(body.contains("BLIPRADIUS_API_KEY"), body);
     }
 
     @Test

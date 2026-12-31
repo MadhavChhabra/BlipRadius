@@ -37,8 +37,8 @@ public final class InitCommand implements Callable<Integer> {
     String ci;
 
     @Option(names = "--api-key-secret",
-            description = "Name of the CI secret that holds the BlipRadius API key. Default: WAKEGRAPH_API_KEY.",
-            defaultValue = "WAKEGRAPH_API_KEY")
+            description = "Name of the CI secret that holds the BlipRadius API key. Default: BLIPRADIUS_API_KEY.",
+            defaultValue = "BLIPRADIUS_API_KEY")
     String apiKeySecret;
 
     @Option(names = {"-C", "--dir"}, description = "Repository root. Default: current directory.",
@@ -63,7 +63,7 @@ public final class InitCommand implements Callable<Integer> {
         Path spec = root.resolve(specPath);
         if (!Files.isRegularFile(spec)) {
             System.err.println(ansi.yellow("Warning: spec not found at " + spec
-                    + " — continuing anyway (path is written to .blipradius.yml as-is)."));
+                    + ". Writing the path to .blipradius.yml anyway."));
         }
 
         String target = ci.toLowerCase(Locale.ROOT);
@@ -103,7 +103,7 @@ public final class InitCommand implements Callable<Integer> {
     private boolean writeIfAbsent(Path path, String body, Ansi ansi) throws IOException {
         Files.createDirectories(path.getParent() == null ? path : path.getParent());
         if (Files.exists(path) && !force) {
-            System.out.println(ansi.dim("Skipped ") + path + ansi.dim(" — exists (use --force to overwrite)."));
+            System.out.println(ansi.dim("Skipped ") + path + ansi.dim(" already exists (use --force to overwrite)."));
             return false;
         }
         Files.writeString(path, body, StandardCharsets.UTF_8,
@@ -121,7 +121,7 @@ public final class InitCommand implements Callable<Integer> {
 
     private String projectConfig() {
         return "" +
-                "# BlipRadius project config — committed to the repo, read by CI.\n" +
+                "# BlipRadius project config, read by CI.\n" +
                 "api: " + apiName + "\n" +
                 "spec: " + specPath + "\n" +
                 "base: " + baseBranch + "\n" +
@@ -147,7 +147,8 @@ public final class InitCommand implements Callable<Integer> {
                 "    steps:\n" +
                 "      - uses: actions/checkout@v4\n" +
                 "        with: { fetch-depth: 0 }\n" +
-                "      - uses: MadhavChhabra/Mule-Blast-Radius-Tracker/action@main\n" +
+                "      - run: git show \"${{ github.event.pull_request.base.sha }}:" + specPath + "\" > /tmp/old-spec\n" +
+                "      - uses: MadhavChhabra/BlipRadius/action@main\n" +
                 "        with:\n" +
                 "          old-spec: /tmp/old-spec\n" +
                 "          new-spec: " + specPath + "\n" +
@@ -155,16 +156,15 @@ public final class InitCommand implements Callable<Integer> {
                 "          server: " + server + "\n" +
                 "          fail-on-breaking: 'true'\n" +
                 "        env:\n" +
-                "          APIGUARD_API_KEY: ${{ secrets." + apiKeySecret + " }}\n" +
-                "      # The action's entrypoint reads --base " + baseBranch + " when old-spec is missing.\n";
+                "          APIGUARD_API_KEY: ${{ secrets." + apiKeySecret + " }}\n";
     }
 
     private String bitbucketPipeline() {
         return "" +
-                "# BlipRadius impact — runs on every PR touching " + specPath + "\n" +
-                "# Repository variables required (Repository settings → Repository variables):\n" +
-                "#   WAKEGRAPH_SERVER   = " + server + "\n" +
-                "#   WAKEGRAPH_API_KEY  = <secret, matches server's apiguard.security.api-key>\n" +
+                "# Runs BlipRadius on every pull request.\n" +
+                "# Repository variables required (Repository settings > Repository variables):\n" +
+                "#   BLIPRADIUS_SERVER   = " + server + "\n" +
+                "#   BLIPRADIUS_API_KEY  = <secret, matches server's apiguard.security.api-key>\n" +
                 "image: eclipse-temurin:17\n" +
                 "pipelines:\n" +
                 "  pull-requests:\n" +
@@ -174,13 +174,13 @@ public final class InitCommand implements Callable<Integer> {
                 "          clone:\n" +
                 "            depth: full\n" +
                 "          script:\n" +
-                "            - curl -sSL -o blipradius.jar https://github.com/MadhavChhabra/Mule-Blast-Radius-Tracker/releases/latest/download/apiguard.jar\n" +
+                "            - curl -sSL -o blipradius.jar https://github.com/MadhavChhabra/BlipRadius/releases/latest/download/apiguard.jar\n" +
                 "            - BASE=\"origin/${BITBUCKET_PR_DESTINATION_BRANCH:-" + baseBranch + "}\"\n" +
                 "            - git fetch --no-tags --depth=100 origin \"${BITBUCKET_PR_DESTINATION_BRANCH:-" + baseBranch + "}\"\n" +
-                "            - export APIGUARD_API_KEY=\"$WAKEGRAPH_API_KEY\"\n" +
+                "            - export APIGUARD_API_KEY=\"$BLIPRADIUS_API_KEY\"\n" +
                 "            - java -jar blipradius.jar impact " + specPath + " \\\n" +
                 "                --api " + apiName + " --base \"$BASE\" \\\n" +
-                "                --server \"$WAKEGRAPH_SERVER\" \\\n" +
+                "                --server \"$BLIPRADIUS_SERVER\" \\\n" +
                 "                --markdown blipradius-report.md \\\n" +
                 "                --fail-on breaking-impact\n" +
                 "          artifacts:\n" +
