@@ -1,174 +1,145 @@
-# 🛡️ BlipRadius
+# BlipRadius
 
-**See the blast radius of an API change across your MuleSoft estate.** Change a RAML/OpenAPI spec
-and BlipRadius tells you the **blast radius before you merge** — mapped from your *real* dependency
-network (Exchange + API Manager + Bitbucket/GitHub repo flows) — and documents it automatically.
+BlipRadius shows what breaks when an API changes. Give it the old and new version of a RAML or
+OpenAPI spec and it lists the breaking changes, the apps and teams they affect, and a changelog.
 
-Three features on one pipeline (the semantic diff):
+It is built for MuleSoft organizations. The dependency map comes from Anypoint (API Manager
+contracts and Exchange) and from scanning the Mule projects in your GitHub or Bitbucket
+repositories, down to the endpoints and fields each app uses. Comparing two specs works for any
+OpenAPI or RAML API and needs no setup.
 
-1. **Breaking-Change Detector** — diffs old vs new OpenAPI and classifies every change
-   `BREAKING` / `SAFE` / `ADDITIVE`. Explicit, testable rules. Every
-   breaking change comes with a **"Ship it safely"** fix: the concrete, backward-compatible way
-   to make the same change (deprecate-then-remove, add-optional-with-default, version the endpoint).
-2. **Blast-Radius Reviewer** — maps changed endpoints/fields to impacted consumers and owners,
-   **field-level and bidirectional** (downstream consumers *and* upstream sources), from
-   declarative manifests. Auto-requests the right cross-team reviewers and Slack-notifies.
-3. **Self-Writing Changelog** — renders the classified diff into a categorized Markdown changelog
-   (Breaking / Added / Changed / Removed) with migration notes.
+## Quick start
 
-Works on **any OpenAPI-driven org**, not just MuleSoft. The detector and changelog need **zero
-manifests** — two of three features work the moment you point it at two specs.
+You need Java 17. The dashboard also needs Flutter 3.24.
 
----
-
-## Why it's one product
-
-All three features consume the same semantic diff. Change one shared API →
-*"here's who breaks, here are the reviewers, here's the changelog."*
-
-```mermaid
-flowchart LR
-    PR[PR touching openapi.yaml] --> DIFF[Semantic Diff Engine]
-    DIFF --> CLASS[Breaking-change classification]
-    DIFF --> CHLOG[Changelog generator]
-    CLASS --> BLAST[Blast-radius resolver<br/>field-level, bidirectional]
-    MAN[apiguard-deps.yaml manifests] --> BLAST
-    BLAST --> REV[Auto-request reviewers]
-    BLAST --> SLACK[Slack notify]
-    BLAST --> UI[Dashboard: graph + explorer]
-    CHLOG --> UI
-```
-
----
-
-## Quickstart
-
-### 1. The CLI (zero infrastructure)
+### Command line
 
 ```bash
 ./gradlew :cli:shadowJar
-JAR=cli/build/libs/apiguard.jar
 
-# Classify changes + generate a changelog
-java -jar $JAR diff samples/orders-api/openapi-v1.yaml samples/orders-api/openapi-v2.yaml --changelog
+# list the changes and write a changelog
+java -jar cli/build/libs/apiguard.jar diff \
+    samples/orders-api/openapi-v1.yaml samples/orders-api/openapi-v2.yaml --changelog
 
-# Add blast radius from manifests; exits non-zero on breaking changes hitting real consumers
-java -jar $JAR check samples/orders-api/openapi-v1.yaml samples/orders-api/openapi-v2.yaml \
-     --api orders-api --manifests samples/manifests
+# also show who is affected, using the manifests in the repo
+java -jar cli/build/libs/apiguard.jar check \
+    samples/orders-api/openapi-v1.yaml samples/orders-api/openapi-v2.yaml \
+    --api orders-api --manifests samples/manifests
 ```
 
 ```
 BREAKING   GET /orders/{id}  response.200.customerId  (Response field 'customerId' removed)
+  ship it safely: Keep returning the field, mark it deprecated in the spec, and remove it only
+  in a new major version once consumers stop reading it.
   down  2 consumers may break:
-      - billing-service   team=billing        reviewers=carol   slack=#billing-alerts
-      - orders-web        team=web-checkout   reviewers=alice,bob
+      - billing-service   team=billing   reviewers=carol   slack=#billing-alerts
+      - orders-web        team=web-checkout   reviewers=alice,bob   slack=#checkout-alerts
   up    sourced from:
       - customers-api  GET /customers/{id}.id
-SAFE       POST /orders  request.couponCode  (New optional request field 'couponCode')
-  down  1 consumer depends on this (safe)
+...
+4 breaking, 0 safe, 1 additive
 
-2 breaking change(s) affecting 2 consumer(s) -> exit 1
+Deployment risk: CRITICAL (81/100)   Recommended bump: MAJOR
 ```
 
-Drop `apiguard check` into a **pre-commit hook** or CI to gate breaking changes.
-
-When a BlipRadius server is running with your synced estate, use `impact` instead — the blast radius
-then comes from the *real* dependency network (Anypoint contracts + every scanned repo), not just
-the manifests in this checkout, and you get a PR-ready Markdown report:
+With a server running, use `impact` instead of `check`. It takes the consumers from the synced
+estate and can write a Markdown report for the pull request:
 
 ```bash
-java -jar apiguard.jar impact old.yaml new.yaml --api orders-exp-api \
+java -jar cli/build/libs/apiguard.jar impact old.yaml new.yaml --api orders-exp-api \
     --server https://blipradius.internal --markdown report.md
-# exit 1 only when a breaking change hits a real consumer (--fail-on breaking|never to change)
 ```
 
-### 2. The server + dashboard (no Docker needed)
+It exits with 1 when a breaking change affects a known consumer. `--fail-on breaking` fails on any
+breaking change, `--fail-on never` turns that off.
+
+### Server and dashboard
 
 ```bash
-# In-memory H2, demo data seeded automatically
 ./gradlew :server:bootRun --args='--spring.profiles.active=dev'
-# → REST API on http://localhost:8080  (try /api/graph, /api/changelog, /api/apis)
-
-cd dashboard && flutter run -d chrome     # dashboard talks to :8080
+cd dashboard && flutter run -d chrome
 ```
 
-### Securing the server (optional)
+The `dev` profile uses an in-memory database and starts empty. Add `--apiguard.seed.enabled=true`
+to load a sample estate.
 
-Set `apiguard.security.api-key` (or env `APIGUARD_API_KEY_SERVER`) and every `/api/*` and
-`/actuator/*` call must send the key as `X-API-Key: <key>` or `Authorization: Bearer <key>`
-(health endpoints stay open so container probes keep working):
+[docs/first-10-minutes.md](docs/first-10-minutes.md) goes through connecting Anypoint and adding
+repositories.
 
-```bash
-./gradlew :server:bootRun --args='--apiguard.security.api-key=my-secret'
-```
+### Docker
 
-The CLI picks the key up from `--api-key` or `$APIGUARD_API_KEY`; in the dashboard, click the key
-icon in the sidebar (stored only in your browser). Leave the property unset for local use — auth
-is off by default, and the server logs a warning at startup if it is exposed without one.
-
-### 3. Everything in Docker (Postgres + one self-contained app)
-
-The image builds the dashboard and bundles it into the server jar, so a single container serves the
-UI and the API on the same origin — no CORS, no second URL.
+One container serves both the dashboard and the API, with Postgres next to it.
 
 ```bash
-cp deploy/.env.example deploy/.env        # set APIGUARD_API_KEY_SERVER, APIGUARD_ENCRYPTION_KEY
+cp deploy/.env.example deploy/.env
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up --build
-# BlipRadius → http://localhost:8080
 ```
 
-### 4. As a GitHub Action
+Then open http://localhost:8080. For the Windows desktop build and the runnable jar, see
+[docs/DEPLOY.md](docs/DEPLOY.md).
+
+### GitHub Action
 
 ```yaml
-# .github/workflows/apiguard.yml
 - uses: actions/checkout@v4
   with: { fetch-depth: 0 }
 - run: git show "${{ github.event.pull_request.base.sha }}:openapi.yaml" > /tmp/old.yaml
-- uses: MadhavChhabra/Mule-Blast-Radius-Tracker/action@main
+- uses: MadhavChhabra/BlipRadius/action@main
   with:
     old-spec: /tmp/old.yaml
     new-spec: openapi.yaml
     api: orders-api
     manifests: .
     fail-on-breaking: 'true'
-    # server: https://blipradius.internal   # optional — blast radius from the real synced estate
+    # server: https://blipradius.internal
 ```
 
-It comments the report on the PR and fails the check when breaking changes are found. With
-`server` set, the comment is the full estate-aware impact report (risk score, consumers, owners,
-reviewers, changelog).
+The action comments the report on the pull request and fails the check on breaking changes. When
+`server` is set, the report uses the synced estate. For Bitbucket, see
+[docs/ci-bitbucket.md](docs/ci-bitbucket.md).
 
----
+`apiguard.jar init` writes the workflow file for you.
 
-## The heart: breaking-change rules
+## What counts as breaking
 
-The engine's governing principle is **request/response asymmetry**:
+Requests and responses are treated differently. Accepting more in a request is safe, but returning
+something new in a response can break a strict consumer. Narrowing either side is breaking.
 
-> Widening what the server **accepts** (request) is safe. Widening what it **returns** (response)
-> can break strict consumers. **Narrowing either side is breaking.**
-
-| Change | Request side | Response side |
+| Change | Request | Response |
 |---|---|---|
-| Field added (optional) | ✅ additive | ✅ additive |
-| Field added (required) | ❌ **breaking** | — |
-| Field removed | safe (server accepts less) | ❌ **breaking** |
-| Field made required | ❌ **breaking** | — |
-| Type changed / narrowed | ❌ **breaking** | ❌ **breaking** |
-| Enum value **added** | ✅ additive (accepts more) | ❌ **breaking** (may return new value) |
-| Enum value **removed** | ❌ **breaking** (rejects old input) | safe (returns fewer) |
-| Field becomes nullable | (narrowing → breaking) | ❌ **breaking** |
-| Auth added / tightened | ❌ **breaking** | — |
-| Endpoint / operation removed | ❌ **breaking** | — |
+| Optional field added | additive | additive |
+| Required field added | **breaking** | |
+| Field removed | safe | **breaking** |
+| Field made required | **breaking** | |
+| Field type changed | **breaking** | **breaking** |
+| Enum value added | additive | **breaking** |
+| Enum value removed | **breaking** | safe |
+| Field becomes nullable | | **breaking** |
+| Authentication added | **breaking** | |
+| Endpoint or operation removed | **breaking** | |
 
-Also handles `$ref` resolution, nested objects/arrays, `oneOf`/`anyOf`/`allOf`, path parameters,
-and response status codes. **Every rule has a unit test with a tiny before/after spec pair** — see
-[`core/src/test/.../DiffEngineTest.java`](core/src/test/java/com/apiguard/core/diff/DiffEngineTest.java).
+`$ref`, nested objects, arrays, `oneOf`/`anyOf`/`allOf`, path parameters and status codes are all
+compared. The rules are in
+[DiffEngine](core/src/main/java/com/apiguard/core/diff/DiffEngine.java) and each has a test in
+[DiffEngineTest](core/src/test/java/com/apiguard/core/diff/DiffEngineTest.java).
 
----
+## Dashboard
 
-## Manifests (`apiguard-deps.yaml`)
+- **Estate map**: every API and app by layer, with who calls what. Pick an API to see how far a
+  change to it reaches.
+- **API hub**: one API in detail. Its connections, who reads each field, a check of a changed spec
+  against the current one, and its history.
+- **Changelog**: the changes recorded for every API.
+- **Sources**: the Anypoint connection, the repositories, and syncing.
 
-Blast radius is powered by declarative manifests each consumer commits to its own repo:
+A dependency found in a repository scan is shown as confirmed. One known only from an Anypoint
+contract is shown as assumed, because a contract doesn't say which endpoints or fields are used.
+
+Ctrl+K (Cmd+K on a Mac) searches APIs, endpoints and fields.
+
+## Manifests
+
+Repositories that can't be scanned can declare what they use in `apiguard-deps.yaml`:
 
 ```yaml
 consumer: orders-web
@@ -182,80 +153,59 @@ depends_on:
         fields: [ "customerId", "status" ]
 ```
 
-Optional **upstream lineage**, declared by a producer, enables two-way tracing:
+An API can also declare where its own fields come from in `apiguard-sources.yaml`:
 
 ```yaml
-api: orders-api          # apiguard-sources.yaml
+api: orders-api
 sources:
   - endpoint: "GET /orders/{id}"
     field: "customerId"
     from: { api: customers-api, endpoint: "GET /customers/{id}", field: "id" }
 ```
 
-Manifests are simple, explicit, versioned in git, and reviewable. Blast radius is only as good as
-manifest coverage — but the detector + changelog need none, so you get value on day one.
+## Securing the server
 
----
+Set `APIGUARD_API_KEY_SERVER` (or `apiguard.security.api-key`) and every call to `/api` and
+`/actuator` needs the key, as `X-API-Key: <key>` or `Authorization: Bearer <key>`. Health checks
+stay open. Without a key the server accepts everyone and logs a warning at startup.
 
-## Dashboard
-
-Five surfaces over the REST API (Flutter Web):
-
-- **Home** — estate health at a glance (layer counts, breaking edges, most depended-on APIs) plus
-  governance findings. First run walks you through connecting a source.
-- **Sources** — connect your Anypoint org and add Bitbucket/GitHub repos (or a whole org), then
-  **Sync everything** in one click.
-- **Estate map** — the API-led dependency network (apps → experience → process → system → systems
-  of record); edges coloured by risk. Click any node to open it.
-- **API hub** — everything about one API in four tabs: **Endpoints** (what each calls and who
-  calls it), **Change impact** (*Who reads a field* and *Check a change* — the latter shows what
-  breaks, how to **ship it safely**, the version bump, risk, who's affected, and a changelog),
-  **Consumers & blast radius**, and **Spec & history**.
-- **Changelog** — the auto-generated Markdown history.
-
-Press **Ctrl/Cmd-K** anywhere to jump to any API, endpoint, or field.
-
----
+The CLI reads the key from `--api-key` or `APIGUARD_API_KEY`. In the dashboard, enter it under
+Server access in the top bar menu.
 
 ## REST API
 
-| Method | Path | Purpose |
-|---|---|---|
-| `POST` | `/api/analyze` | Diff two specs → classified changes + blast radius + changelog (persists) |
-| `GET`  | `/api/apis` | List analyzed APIs |
-| `GET`  | `/api/apis/{name}/changes` | Recorded changes for an API |
-| `GET`  | `/api/changelog?api=` | Changelog history |
-| `GET`  | `/api/graph` | Dependency graph (nodes + risk-coloured edges) |
-| `GET`  | `/api/explorer?api=&endpoint=&field=` | Pre-change downstream + upstream |
-| `POST` | `/api/manifests/dependency` | Ingest a consumer manifest (YAML body) |
-| `POST` | `/api/manifests/source` | Ingest producer upstream lineage |
-| `POST` | `/webhooks/github` | GitHub `pull_request` webhook (HMAC-verified) |
+The full reference is at `/api-docs` on a running server. The main endpoints:
 
----
+| Method | Path | |
+|---|---|---|
+| `POST` | `/api/analyze` | Compare two specs and record the result |
+| `GET` | `/api/graph` | The dependency graph |
+| `GET` | `/api/apis` | All APIs |
+| `GET` | `/api/apis/{name}/changes` | Recorded changes of one API |
+| `GET` | `/api/changelog?api=` | Changelog entries |
+| `GET` | `/api/explorer?api=&endpoint=&field=` | Who uses an endpoint or field, and where it comes from |
+| `GET` | `/api/search?q=` | Search APIs, endpoints and fields |
+| `POST` | `/api/manifests/dependency` | Add a consumer manifest |
+| `POST` | `/webhooks/github` | GitHub pull request webhook |
 
 ## Project layout
 
 ```
-core/        # pure Java: SpecLoader, DiffEngine, ChangelogGenerator, BlastRadiusResolver
-cli/         # Picocli: apiguard diff / apiguard check   (fat jar via shadowJar)
-server/      # Spring Boot: REST API, JPA + Flyway, webhook, Slack/GitHub notifiers
-dashboard/   # Flutter Web (graphview + fl_chart)
-action/      # composite GitHub Action
-deploy/      # docker-compose + .env.example
-samples/     # sample specs + manifests (also seeded into the dev server)
+core/        diff engine, Mule scanner, blast radius, changelog (plain Java)
+cli/         command line tool
+server/      Spring Boot API, Anypoint sync, notifications
+dashboard/   Flutter web app
+action/      GitHub Action
+deploy/      Docker Compose
+samples/     sample specs, manifests and Mule projects
 ```
 
-`core/` has no Spring/HTTP dependencies, so the CLI and server both reuse it.
-
----
+BlipRadius was called APIGuard at first. The Java packages, the jar and the settings still use that
+name.
 
 ## Tests
 
 ```bash
-./gradlew build                 # core + cli + server (JUnit 5, H2)
-cd dashboard && flutter test    # widget test
+./gradlew build
+cd dashboard && flutter test
 ```
-
-- `core` — rule-by-rule diff tests, changelog, blast-radius resolver.
-- `server` — full Spring integration (Flyway migration on H2) + MockMvc web-layer tests.
-

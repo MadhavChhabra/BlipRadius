@@ -51,7 +51,7 @@ if [ "${INPUT_COMMENT:-true}" = "true" ] && [ -n "${INPUT_GITHUB_TOKEN:-}" ] \
     if [ -n "$MD_REPORT" ] && [ -s "$MD_REPORT" ]; then
       BODY_MD="$(cat "$MD_REPORT")"
     else
-      BODY_MD="$(printf '## 🛡️ BlipRadius report\n\n```\n%s\n```\n\n%s\n' "$REPORT" "$CHANGELOG")"
+      BODY_MD="$(printf '## BlipRadius report\n\n```\n%s\n```\n\n%s\n' "$REPORT" "$CHANGELOG")"
     fi
     BODY_JSON="$(jq -Rs '{body: .}' <<< "$BODY_MD")"
     curl -sS -X POST \

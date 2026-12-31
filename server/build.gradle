@@ -3,8 +3,7 @@ plugins {
     id 'io.spring.dependency-management' version '1.1.6'
 }
 
-// Generate build-info.properties so the running server can report its real
-// build version (surfaced via /api/health and /api/version) instead of a literal.
+// Writes build-info.properties, which /api/health and /api/version read.
 springBoot {
     buildInfo()
 }
@@ -17,9 +16,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
 
-    // Publishes BlipRadius's own REST API at /v3/api-docs (+ /api-docs UI).
-    // swagger-parser (pulled in by :core for RAML/OAS loading) still carries javax-era annotation
-    // references; springdoc reflects over them, so the legacy annotation API has to be resolvable.
+    // REST API docs at /v3/api-docs. swagger-parser still references the old javax annotations,
+    // so they have to be on the classpath.
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.6.0'
     runtimeOnly 'javax.xml.bind:jaxb-api:2.3.1'
 
@@ -39,8 +37,7 @@ tasks.named('test') {
     useJUnitPlatform()
 }
 
-/// A stable, product-named jar: end users type this path, Docker copies it by name, and jpackage
-/// embeds it — none of which should change when the version does.
+/// Fixed name, because the Docker image and jpackage refer to it.
 def serverJarName = 'blipradius-server.jar'
 
 bootJar {
@@ -55,14 +52,13 @@ processResources {
     }
 }
 
-/// Packaging a build with no UI produces a server that 404s on `/` — the worst possible thing to hand
-/// an end user, and previously it happened silently. Anything meant for distribution checks first.
+/// Fails when the dashboard bundle is missing, since the jar would then serve a 404 on `/`.
 def requireUiBundle = {
     if (!file("${flutterWebDir}/index.html").exists()) {
         throw new GradleException("No Flutter web bundle at ${flutterWebDir}.\n"
                 + "Distribution builds must ship the UI. Run:  cd dashboard && flutter build web --release")
     }
-    // Also catch the stale case: the bundle exists now, but bootJar was built before it did.
+    // bootJar may also be older than the bundle.
     def packaged = layout.buildDirectory.file('resources/main/static/index.html').get().asFile
     if (!packaged.exists()) {
         throw new GradleException("The UI was not packaged into the jar (${packaged} missing).\n"
@@ -70,9 +66,7 @@ def requireUiBundle = {
     }
 }
 
-/// One definition of how the shipped UI is built. `--no-web-resources-cdn` is the load-bearing flag:
-/// without it the app fetches CanvasKit from gstatic at runtime and shows a blank page on an
-/// air-gapped network. Everything that distributes the app goes through this task.
+/// Builds the dashboard. `--no-web-resources-cdn` bundles CanvasKit so the app works offline.
 tasks.register('buildUi', Exec) {
     group = 'distribution'
     description = 'Build the Flutter web bundle with no CDN dependency.'
@@ -85,8 +79,7 @@ tasks.register('buildUi', Exec) {
 
 tasks.register('desktopStage', Copy) {
     dependsOn 'bootJar'
-    // Copy does not prune, so a jar left by an earlier build (a rename, a version bump) would be
-    // packaged into the app image alongside the real one.
+    // Copy does not remove old jars, and jpackage would include them.
     doFirst {
         requireUiBundle()
         delete layout.buildDirectory.dir('desktop-stage')
@@ -102,8 +95,7 @@ def jpackageExe = {
 
 def jpackageCommon = { java.util.List extra ->
     def stage = layout.buildDirectory.dir('desktop-stage').get().asFile
-    // The executable, Start-menu entry and installer all take this name — it is the most user-facing
-    // string in the build, so it is the product name, not the internal `apiguard` identifier.
+    // Name of the executable, the Start menu entry and the installer.
     def cmd = [jpackageExe(),
                '--name', 'BlipRadius',
                '--app-version', "${version}".replaceAll('[^0-9.]', '') ?: '1.0.0',

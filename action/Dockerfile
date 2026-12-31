@@ -1,4 +1,4 @@
-# Multi-stage: build the fat jar with Gradle, then ship a slim JRE runtime.
+# Builds the CLI jar with Gradle, then copies it onto a small JRE image.
 FROM gradle:8.10-jdk17 AS build
 WORKDIR /src
 COPY . .

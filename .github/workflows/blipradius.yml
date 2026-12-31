@@ -1,11 +1,7 @@
 name: BlipRadius
 
-# Demonstrates the BlipRadius gate on every pull request. This repo ships two sample
-# specs (v1 -> v2) with intentional breaking changes, so the check always produces a
-# report and a PR comment. Set `fail-on-breaking: true` to turn it into a hard gate.
-#
-# To gate your own spec instead, replace old-spec/new-spec below with your real paths —
-# see README "As a GitHub Action" for the base-vs-head pattern.
+# Runs BlipRadius on the sample specs, so every pull request here gets a real report.
+# To gate your own spec, change old-spec and new-spec and set fail-on-breaking to true.
 on:
   pull_request:
 

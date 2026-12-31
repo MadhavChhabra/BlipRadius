@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same branch makes the running job pointless.
+# Cancel the running job when a newer commit is pushed.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

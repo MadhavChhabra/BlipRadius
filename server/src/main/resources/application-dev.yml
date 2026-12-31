@@ -1,5 +1,4 @@
-# Zero-infra profile: in-memory H2 (PostgreSQL compatibility mode). Starts EMPTY so real synced/scanned
-# data is never mixed with sample APIs. To load the demo estate for a walkthrough, pass SEED_DEMO=true:
+# In-memory H2 database, empty on startup. To load the sample estate:
 #   ./gradlew :server:bootRun --args='--spring.profiles.active=dev --apiguard.seed.enabled=true'
 spring:
   datasource:

@@ -1,107 +1,89 @@
-# Your first 10 minutes with BlipRadius
+# Getting started
 
-This is the shortest path from "I cloned the repo" to "I can see my estate and gate a PR". It assumes:
+This guide goes from a fresh clone to a map of your own APIs and a check on pull requests.
 
-- Java 17, Flutter (Web enabled), and a POSIX-ish shell.
-- One Anypoint client-credential pair (Connected App with **API Manager: Read**, and optionally **Exchange: Read**).
-- One Git repo URL (or an org URL) for the Mule apps you want indexed.
+You need:
 
-There is no external database to install — the desktop profile uses a persistent H2 file at `~/.apiguard`.
+- Java 17 and Flutter with web enabled
+- an Anypoint Connected App with read access to API Manager, and ideally Exchange
+- the URL of a GitHub or Bitbucket repository with a Mule app, or of a whole organization
 
----
-
-## Minute 0 — build once
+## 1. Build
 
 ```bash
 ./gradlew :server:buildUi
-cd .. && ./gradlew :cli:shadowJar :server:bootJar
+./gradlew :cli:shadowJar :server:bootJar
 ```
 
-You now have:
+This creates `server/build/libs/blipradius-server.jar`, which also serves the dashboard, and
+`cli/build/libs/apiguard.jar`, the command line tool.
 
-- `cli/build/libs/apiguard.jar` — the `blipradius` CLI
-- `server/build/libs/*.jar` — the server; it also serves the dashboard at `/`
-
-## Minute 1 — start the server empty
+## 2. Start the server
 
 ```bash
-./gradlew :server:bootRun --args='--spring.profiles.active=dev'
+java -jar server/build/libs/blipradius-server.jar --spring.profiles.active=desktop
 ```
 
-Open [http://localhost:8080](http://localhost:8080). The estate is empty on purpose.
+Your browser opens on http://localhost:8080. Data is kept in `~/.apiguard`, so there is no database
+to install.
 
-> Want a demo estate first? Add `--apiguard.seed.enabled=true` (or set env `SEED_DEMO=true`).
-> The seed builds a 3-layer Mule estate with one breaking edge and one cycle, so every screen has something to show.
+To look around with sample data first, use an in-memory database:
 
-## Minute 2 — the first-run wizard
+```bash
+./gradlew :server:bootRun --args='--spring.profiles.active=dev --apiguard.seed.enabled=true'
+```
 
-The Home screen shows a 3-step card ("Connect your sources → Sync → Explore"). Click **Get started**.
+## 3. Connect your sources
 
-1. **Anypoint** — paste your Connected App `client_id` / `client_secret`, pick your control-plane region.
-2. **Repos** — paste one GitHub or Bitbucket URL. It can be a single repo (`.../org/repo`) or an org (`.../org`) — BlipRadius expands orgs to all their repos.
-3. **Sync everything** — you'll see a progress bar with a *Cancel* button. On a real 100-app org the first sync is ~2 minutes.
+An empty estate opens with three steps:
 
-When it finishes, Home shows: how many APIs, how many breaking edges (from any known analyzes), the top depended-on APIs, and any governance findings (upward calls, cycles, layer skips).
+1. **Connect Anypoint.** Enter the client ID and secret of the Connected App and pick your region.
+   Leave the environment blank to read all of them.
+2. **Add repositories.** Paste the URL of a repository or of an organization. For private ones, put
+   a token in the URL: `https://<token>@github.com/my-org`. It is stored encrypted.
+3. **First sync.** This takes a few minutes for a large organization. Later syncs skip repositories
+   that haven't changed.
 
-## Minute 4 — the Estate map
+You can skip any step and do it later under **Sources**.
 
-Nav → **Estate map**. This is one node per API/app, laid out App → Experience → Process → System → Backend. Edges are consumer → producer, curved, arrowed, coloured by risk.
+## 4. Look at the map
 
-- **Search** — press Ctrl/Cmd-K, or the search icon in the rail. Search covers API names.
-- **Governance overlay** — dashed red = upward call or cycle edge; dashed amber = layer skip.
-- Click any node → **Open in API hub** to drill in.
+APIs and apps are laid out by layer, with callers on the left. Pick one to see everything a change
+to it can reach, and which team to tell. Red marks a breaking change in flight. Dashed lines are
+assumed: Anypoint shows a contract, but no repository scan has confirmed what is used.
 
-## Minute 6 — the API hub
+## 5. Check a change
 
-Four tabs per API:
+Open an API in the **API hub** and choose **Check a change**. The current spec is filled in if it
+was synced. Add your changed spec and you get:
 
-- **Endpoints** — real endpoints from your specs, with per-endpoint downstream and upstream.
-- **Change impact** — the two workflows below.
-- **Consumers & blast radius** — the graph edges filtered to this API.
-- **Spec & history** — every recorded change and version.
+- each breaking change, with a way to make it without breaking anyone
+- the consumers it affects and their teams
+- the version number the change calls for
+- a changelog entry
 
-### Change impact — the two workflows
+**Fields** answers the question the other way round: pick a field and see who reads it.
 
-1. **Field impact** (before you touch a spec): paste one spec, pick a field, see who carries that field through the estate.
-2. **Version diff** (you already have old/new specs): upload both, get the classified diff, the risk score, the recommended semver bump, and a Markdown changelog.
+## 6. Check pull requests
 
-## Minute 8 — enroll one repo for CI
-
-In the repo whose spec you own:
+In the repository that holds the spec:
 
 ```bash
 java -jar path/to/apiguard.jar init \
     --api orders-exp-api \
     --spec src/main/resources/api/orders.raml \
-    --server https://blipradius.yourco.internal
+    --server https://blipradius.example.com
 ```
 
-This writes:
+This writes `.blipradius.yml` and a workflow in `.github/workflows/blipradius.yml`. With
+`--ci bitbucket` it writes `bitbucket-pipelines.yml` instead, see [ci-bitbucket.md](ci-bitbucket.md).
 
-- `.blipradius.yml` — the project config (api name, spec path, base branch, server URL, secret name).
-- `.github/workflows/blipradius.yml` (or `bitbucket-pipelines.yml` with `--ci bitbucket`) — a workflow that runs on every PR touching the spec.
+If your server needs an API key, add it as a repository secret named `BLIPRADIUS_API_KEY`.
 
-Add a repository secret named `WAKEGRAPH_API_KEY` if your server has API-key auth on.
+Commit both files. The next pull request that changes the spec gets a comment with the breaking
+changes, the affected consumers, the deployment risk and the changelog.
 
-## Minute 9 — see the PR comment
+## Next
 
-Open a PR that changes your spec. BlipRadius posts one comment with:
-
-- 🟥/🟧/🟨/🟩 risk tile + recommended semver bump.
-- The full impact table.
-- Per-consumer readiness — the version they were last observed pinned to, when we last saw them, and whether they were discovered only (no explicit manifest committed).
-- The Markdown changelog in a collapsed `<details>` block.
-
-## Minute 10 — you're done
-
-You now have:
-
-- An always-current estate map.
-- A dependable CI gate that fails only when a breaking change hits a real known consumer.
-- A dashboard your platform team can share.
-
-Where to go next:
-
-- Tighten access: set `apiguard.security.api-key` (or env `APIGUARD_API_KEY_SERVER`) and paste the key into the dashboard's key icon.
-- Package a desktop `.exe`: `./gradlew :server:desktopApp`.
-- Run the whole thing in Docker: `docker compose -f deploy/docker-compose.yml up --build`.
+- [DEPLOY.md](DEPLOY.md) covers Docker, the Windows app and how credentials are stored.
+- Set an API key before sharing the server, see [Securing the server](../README.md#securing-the-server).

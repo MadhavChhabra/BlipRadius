@@ -1,6 +1,5 @@
-# Desktop / single-exe profile: embedded file-based H2 (persists across restarts under ~/.apiguard),
-# and the dashboard opened in the browser automatically. No demo data — a real user starts empty and
-# connects Anypoint or scans a repo (set SEED_DEMO=true to load the sample estate for a demo).
+# Desktop app: H2 file database under ~/.apiguard, and the browser opens on startup.
+# Set SEED_DEMO=true to load the sample estate.
 spring:
   datasource:
     url: jdbc:h2:file:${user.home}/.apiguard/db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=TRUE

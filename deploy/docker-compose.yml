@@ -1,5 +1,5 @@
-# One command to run the whole product:  docker compose -f deploy/docker-compose.yml up --build
-# Then open http://localhost:8080 — the server serves both the dashboard and the API.
+# docker compose -f deploy/docker-compose.yml up --build
+# Then open http://localhost:8080
 services:
   db:
     image: postgres:16-alpine
@@ -8,7 +8,7 @@ services:
       POSTGRES_DB: apiguard
       POSTGRES_USER: apiguard
       POSTGRES_PASSWORD: ${DB_PASSWORD:-apiguard}
-    # Not published to the host by default — only the server needs it. Uncomment to inspect the DB.
+    # Uncomment to reach the database from the host.
     # ports:
     #   - "5432:5432"
     volumes:
@@ -32,14 +32,11 @@ services:
       DB_USER: apiguard
       DB_PASSWORD: ${DB_PASSWORD:-apiguard}
       SPRING_PROFILES_ACTIVE: default
-      # Shared secret every caller must send (X-API-Key or Bearer). Leave blank only on a trusted
-      # network — without it anyone who can reach the port can read the estate and trigger syncs.
+      # API key every caller must send. Only leave it blank on a trusted network.
       APIGUARD_API_KEY_SERVER: ${APIGUARD_API_KEY_SERVER:-}
-      # Set this to persist the saved Anypoint secret across container restarts (encrypted at rest).
-      # Generate once, keep it stable, back it up. Blank = credentials are kept in memory only.
+      # Keeps the saved Anypoint secret across restarts. Generate it once and back it up.
       APIGUARD_ENCRYPTION_KEY: ${APIGUARD_ENCRYPTION_KEY:-}
-      # A container has no meaningful local repos to scan, and allowing filesystem paths here would
-      # let a source read arbitrary container directories.
+      # The container has no local repos, so filesystem paths are turned off.
       APIGUARD_ALLOW_LOCAL_PATHS: "false"
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
