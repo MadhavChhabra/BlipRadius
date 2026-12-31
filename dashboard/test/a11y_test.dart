@@ -9,8 +9,8 @@ void main() {
   testWidgets('Sources exposes an accessible tooltip for the remove-repo action', (tester) async {
     await pumpScreen(tester, SourcesScreen(api: fakeApi(), open: noopOpen));
 
-    // Tooltip drives the semantics tooltip property that screen readers announce.
-    expect(find.byTooltip('Remove repo'), findsOneWidget);
+    // Tooltip sets the text that screen readers announce.
+    expect(find.byTooltip('Remove repository'), findsOneWidget);
   });
 
   testWidgets('Estate node cards are reachable as labelled controls', (tester) async {
@@ -18,7 +18,7 @@ void main() {
     await pumpScreen(tester, GraphScreen(api: fakeApi(), open: noopOpen));
     await tester.pump();
 
-    // Each node on the canvas is a real control a screen reader can land on and activate.
+    // Each card is a button to a screen reader.
     expect(find.bySemanticsLabel(RegExp(r'orders')), findsWidgets);
     handle.dispose();
   });

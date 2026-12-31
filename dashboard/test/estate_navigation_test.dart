@@ -1,170 +1,160 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:apiguard_dashboard/estate/estate_panel.dart';
+import 'package:apiguard_dashboard/pins.dart';
 import 'package:apiguard_dashboard/screens/graph_screen.dart';
-import 'package:apiguard_dashboard/theme.dart';
 
 import 'support/big_estate.dart';
 import 'support/fake_api.dart';
 
-/// Getting around the map. The estate used to be a vertical scroll view wrapping a horizontal one,
-/// which meant: no diagonal movement, no horizontal scrollbar, and — because Flutter scrollables
-/// ignore mouse drags — no way to reach the right-hand columns with a mouse at all. The docked
-/// panel sat on top of those same columns.
+/// Panning, zooming and the docked panel.
 void main() {
   const size = Size(1440, 900);
+  setUp(() => FocusState.instance.set(null));
 
   Future<void> pumpEstate(WidgetTester tester, {int apis = 400, String? focus}) async {
-    tester.view.physicalSize = size;
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(MaterialApp(
-      theme: buildTheme(Brightness.dark),
-      home: Scaffold(
-          body: GraphScreen(api: bigEstateApi(apis: apis), open: noopOpen, initialFocus: focus)),
-    ));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpScreen(tester,
+        GraphScreen(api: bigEstateApi(apis: apis), open: noopOpen, initialFocus: focus),
+        size: size);
+    await settle(tester);
   }
 
   Finder theMap() => find.byType(InteractiveViewer);
+
+  /// A mouse drag on the map, held just past the point where it is recognised as a pan.
+  Future<TestGesture> grab(WidgetTester tester, Offset toward) async {
+    final g = await tester.startGesture(tester.getCenter(theMap()), kind: PointerDeviceKind.mouse);
+    await g.moveBy(toward / toward.distance * 40);
+    await tester.pump();
+    return g;
+  }
+
+  /// Every card built on the map, with where it is.
+  Iterable<(String, Rect)> cards(WidgetTester tester) sync* {
+    final texts = find.descendant(of: theMap(), matching: find.byType(Text));
+    for (final element in texts.evaluate()) {
+      final name = (element.widget as Text).data;
+      if (name == null || !name.contains('-api-')) continue;
+      yield (name, tester.getRect(find.byWidget(element.widget)));
+    }
+  }
 
   testWidgets('the map pans on both axes at once', (tester) async {
     await pumpEstate(tester, apis: 120);
     expect(theMap(), findsOneWidget);
 
     final viewport = tester.getRect(theMap());
-    // Probe with whichever node sits nearest the middle, so a drag cannot simply carry it out of
-    // the built region and leave nothing to measure.
-    final centre = viewport.center;
-    String? probeName;
-    double best = double.infinity;
-    for (final element in find.byType(Text).evaluate()) {
-      final name = (element.widget as Text).data;
-      if (name == null || !name.contains('-api-')) continue;
-      final r = tester.getRect(find.byWidget(element.widget));
-      final d = (r.center - centre).distance;
-      if (d < best) {
-        best = d;
-        probeName = name;
-      }
-    }
-    expect(probeName, isNotNull);
-    final before = tester.getRect(find.text(probeName!));
+    // Use the node nearest the middle, so the drag does not move it out of the built area.
+    final probe = cards(tester).reduce((a, b) =>
+        (a.$2.center - viewport.center).distance <= (b.$2.center - viewport.center).distance
+            ? a
+            : b);
 
-    // A single diagonal drag has to move the map both ways — the nested scroll views could only
-    // ever do one axis per gesture, and neither of them answered a mouse drag at all.
-    await tester.drag(theMap(), const Offset(-160, -90));
+    // One diagonal drag moves the map both ways.
+    final drag = await grab(tester, const Offset(-160, -90));
+    final from = tester.getRect(mapNode(probe.$1));
+    await drag.moveBy(const Offset(-160, -90));
     await tester.pump(const Duration(milliseconds: 60));
-    final after = tester.getRect(find.text(probeName));
+    final after = tester.getRect(mapNode(probe.$1));
 
-    expect(after.left, closeTo(before.left - 160, 2), reason: 'the canvas did not pan horizontally');
-    expect(after.top, closeTo(before.top - 90, 2), reason: 'the canvas did not pan vertically');
+    expect(after.left, closeTo(from.left - 160, 2),
+        reason: 'the canvas did not pan horizontally');
+    expect(after.top, closeTo(from.top - 90, 2),
+        reason: 'the canvas did not pan vertically');
     expect(tester.getRect(theMap()), viewport, reason: 'the viewport itself must not move');
+    await drag.up();
   });
 
-  testWidgets('anything under the docked panel can be pulled out from under it',
+  testWidgets('the docked panel covers none of the map, and off-screen columns can be reached',
       (tester) async {
     await pumpEstate(tester, apis: 120);
 
-    // The panel is docked at right:28 over a 300px body, so it covers this band of the window.
-    final panelLeft = size.width - 328;
+    final map = tester.getRect(theMap());
+    final panel = tester.getRect(find.byType(OverviewPanel));
+    expect(map.right, lessThanOrEqualTo(panel.left));
 
-    String? coveredName;
-    late Rect covered;
-    for (final element in find.byType(Text).evaluate()) {
-      final name = (element.widget as Text).data;
-      // Any node label will do — which band it belongs to depends on the opening zoom.
-      if (name == null || !name.contains('-api-')) continue;
-      final r = tester.getRect(find.byWidget(element.widget));
-      if (r.right > panelLeft) {
-        coveredName = name;
-        covered = r;
-        break;
-      }
-    }
-    expect(coveredName, isNotNull,
-        reason: 'expected the estate to run under the panel — otherwise this proves nothing');
+    final beyond = cards(tester).where((c) => c.$2.left > map.right);
+    expect(beyond, isNotEmpty,
+        reason: 'the estate should run past the map');
+    final (name, before) = beyond.first;
 
-    await tester.drag(theMap(), const Offset(-420, 0));
+    final drag = await grab(tester, const Offset(-1, 0));
+    final held = tester.getRect(mapNode(name));
+    await drag.moveBy(Offset(map.center.dx - before.center.dx, 0));
     await tester.pump(const Duration(milliseconds: 60));
 
-    final moved = tester.getRect(find.text(coveredName!));
-    expect(moved.right, lessThan(panelLeft),
-        reason: 'dragging left must bring the covered columns into the open');
-    expect(moved.left, closeTo(covered.left - 420, 2));
+    final moved = tester.getRect(mapNode(name));
+    expect(moved.right, lessThan(panel.left));
+    expect(moved.center.dx, closeTo(held.center.dx + map.center.dx - before.center.dx, 2));
+    await drag.up();
   });
 
-  testWidgets('the attention panel folds away', (tester) async {
+  testWidgets('the panel folds away and comes back', (tester) async {
     await pumpEstate(tester, apis: 40);
+    final wide = tester.getRect(theMap()).width;
 
-    expect(find.byIcon(Icons.chevron_right), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.chevron_right));
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(find.byTooltip('Hide panel'));
+    await settle(tester);
+    expect(find.byType(OverviewPanel), findsNothing);
+    expect(tester.getRect(theMap()).width, greaterThan(wide));
 
-    expect(find.byIcon(Icons.chevron_left), findsOneWidget,
-        reason: 'folded panel keeps a way back');
-    expect(find.text('SINCE YOU LAST LOOKED'), findsNothing);
+    await tester.tap(find.byTooltip('Show panel'));
+    await settle(tester);
+    expect(find.byType(OverviewPanel), findsOneWidget);
+    expect(tester.getRect(theMap()).width, wide);
   });
 
   testWidgets('focusing a node brings it into view instead of leaving it off screen',
       (tester) async {
-    // A node deep in the estate — bottom of the last sub-column, nowhere near where the map opens.
+    // At the bottom of the last column, far from where the map opens.
     await pumpEstate(tester, apis: 120, focus: 'system-api-118');
-    await tester.pump(const Duration(milliseconds: 200));
 
-    // Focus mode is on the named API and the canvas moved to it, so what the panel talks about is
-    // actually on screen.
-    expect(find.text('WHO YOU HAVE TO TELL'), findsOneWidget);
-    final card = find.text('system-api-118');
+    expect(find.text('Who to tell'), findsOneWidget);
+    final card = mapNode('system-api-118');
     expect(card, findsOneWidget);
     final r = tester.getRect(card);
-    expect(r.left, greaterThan(0));
-    expect(r.right, lessThan(size.width));
-    expect(r.top, greaterThan(0));
-    expect(r.bottom, lessThan(size.height));
+    final map = tester.getRect(theMap());
+    expect(r.left, greaterThan(map.left));
+    expect(r.right, lessThan(map.right));
+    expect(r.top, greaterThan(map.top));
+    expect(r.bottom, lessThan(map.bottom));
   });
 
   testWidgets('a huge estate says how much of itself it is showing', (tester) async {
     await pumpEstate(tester, apis: 1000);
-    // The map opens at a legible zoom rather than fitting 1000 nodes into a mosaic, so the chip
-    // has to say what is off screen — and offer the way to reach it.
-    expect(find.textContaining('of 1000 APIs'), findsOneWidget);
-    expect(find.textContaining('or search for one'), findsOneWidget);
+    // The map opens at a readable zoom, so it says what is off screen and how to get there.
+    expect(find.textContaining('of 1000 in view'), findsOneWidget);
+    expect(find.text('Find an API'), findsOneWidget);
   });
 
   testWidgets('nodes stay clickable when the map draws plates instead of cards',
       (tester) async {
     await pumpEstate(tester, apis: 1000);
-    expect(find.text('WHO YOU HAVE TO TELL'), findsNothing);
+    expect(find.byType(FocusPanel), findsNothing);
 
-    // The map now opens at a readable zoom, so zoom out only as far as plate mode needs — going to
-    // minimum zoom shrinks the rows below the sampling step used to find one.
+    // Zoom out just far enough for plates.
     for (var i = 0; i < 8; i++) {
-      if (find.textContaining('Zoom in to read names').evaluate().isNotEmpty) break;
-      await tester.tap(find.byIcon(Icons.remove));
-      await tester.pump(const Duration(milliseconds: 60));
+      if (find.text('Zoom in to read names').evaluate().isNotEmpty) break;
+      await tester.tap(find.byTooltip('Zoom out'));
+      await settle(tester);
     }
-    expect(find.textContaining('Zoom in to read names'), findsOneWidget,
+    expect(find.text('Zoom in to read names'), findsOneWidget,
         reason: 'zooming out far enough must reach plate mode');
 
-    // Walk a short line across the middle of the map so the assertion does not depend on a node
-    // happening to sit under one exact pixel — the rows are 120 apart, so this crosses several.
+    // Try a grid of points, since a single line could miss every plate.
     final map = tester.getRect(theMap());
-    // Sweep a small grid rather than a single line: at plate zoom the rows are thin and the
-    // columns have real gaps between them, so one column of samples can miss every plate.
     outer:
     for (double dx = -120; dx <= 120; dx += 30) {
       for (double dy = -90; dy <= 90; dy += 9) {
         await tester.tapAt(Offset(map.center.dx + dx, map.center.dy + dy));
         await tester.pump(const Duration(milliseconds: 60));
-        if (find.text('WHO YOU HAVE TO TELL').evaluate().isNotEmpty) break outer;
+        if (find.byType(FocusPanel).evaluate().isNotEmpty) break outer;
       }
     }
 
-    expect(find.text('WHO YOU HAVE TO TELL'), findsOneWidget,
+    expect(find.byType(FocusPanel), findsOneWidget,
         reason: 'a painted node must still select on click');
   });
 }

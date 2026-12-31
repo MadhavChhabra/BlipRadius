@@ -7,9 +7,8 @@ import 'package:apiguard_dashboard/theme.dart';
 import 'support/big_estate.dart';
 import 'support/fake_api.dart';
 
-/// Estates that a real Anypoint org can produce and a demo never does: self-calls, cycles, edges
-/// pointing at APIs that were never registered, names long enough to break a column, and layers
-/// the classifier has never heard of.
+/// Estates a real Anypoint org can produce: self-calls, cycles, edges to unknown APIs, very long
+/// names and unknown layers.
 void main() {
   Future<void> pump(WidgetTester tester, String graph, {String? focus}) async {
     tester.view.physicalSize = const Size(1440, 900);
@@ -40,7 +39,7 @@ void main() {
     await pump(tester, estate(node('loop-api'), edge('loop-api', 'loop-api')),
         focus: 'loop-api');
     expect(tester.takeException(), isNull);
-    expect(find.text('WHO YOU HAVE TO TELL'), findsOneWidget);
+    expect(find.text('Who to tell'), findsOneWidget);
   });
 
   testWidgets('a dependency cycle terminates instead of walking forever', (tester) async {
@@ -51,7 +50,7 @@ void main() {
       focus: 'a-api',
     );
     expect(tester.takeException(), isNull);
-    expect(find.text('WHO YOU HAVE TO TELL'), findsOneWidget);
+    expect(find.text('Who to tell'), findsOneWidget);
   });
 
   testWidgets('an edge pointing at an API that is not in the estate is survivable',
@@ -70,8 +69,8 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('weird-api'), findsOneWidget);
     expect(find.text('known-api'), findsOneWidget);
-    // Two bands means two headers, and the odd one is named honestly.
-    expect(find.textContaining('UNCLASSIFIED'), findsOneWidget);
+    // Two bands, so two headers.
+    expect(find.textContaining('Unclassified'), findsOneWidget);
 
     final a = tester.getRect(find.text('known-api'));
     final b = tester.getRect(find.text('weird-api'));

@@ -40,7 +40,7 @@ String bigEstateJson({int apis = 1000, int seed = 7}) {
     });
   }
 
-  // Consumers point one layer to the right, the way an API-led estate actually wires up.
+  // Consumers point one layer to the right.
   for (int i = 0; i < layers.length - 1; i++) {
     final from = byLayer[layers[i]]!;
     final to = byLayer[layers[i + 1]]!;
@@ -71,8 +71,7 @@ String bigEstateJson({int apis = 1000, int seed = 7}) {
   });
 }
 
-/// An estate built from an explicit graph body, for data nobody expects: hostile names, self
-/// loops, cycles, edges pointing at nodes that are not there.
+/// An estate from an explicit graph body.
 ApiClient estateFrom(String graphJson) => bigEstateApi(graphJson: graphJson);
 
 ApiClient bigEstateApi({int apis = 1000, String? graphJson}) {

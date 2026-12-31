@@ -8,18 +8,17 @@ import 'package:http/testing.dart';
 import 'package:apiguard_dashboard/api.dart';
 import 'package:apiguard_dashboard/screens/changelog_screen.dart';
 import 'package:apiguard_dashboard/theme.dart';
+import 'package:apiguard_dashboard/widgets.dart';
 
-/// Every generated changelog carries a summary line of the form "_N changes, M breaking._", so a
-/// substring test for "breaking" is true even when M is zero. Both the "Breaking only" filter and
-/// the red accent bar on each card were doing exactly that.
+/// Every changelog has a summary line like "_3 changes, 0 breaking._", so searching for the word
+/// "breaking" also matches entries with none.
 void main() {
-  /// Real generator output, verbatim in shape.
   String entry(int id, String api, String version, {required bool breaking}) {
     final md = breaking
         ? '# Changelog\n\n## $version\n\n_1 change, 1 breaking._\n\n'
-            '### ⚠️ Breaking Changes\n\n- **`GET /orders`** — Response field removed\n'
+            '### Breaking changes\n\n- **`GET /orders`**: Response field removed\n'
         : '# Changelog\n\n## $version\n\n_1 change, 0 breaking._\n\n'
-            '### Additions\n\n- **`GET /orders`** — Response field `note` added\n';
+            '### Additions\n\n- **`GET /orders`**: Response field `note` added\n';
     return jsonEncode({
       'id': id,
       'api': api,
@@ -35,7 +34,7 @@ void main() {
               '[${entry(2, "safe-api", "v1.1.0", breaking: false)},'
               '${entry(1, "risky-api", "v2.0.0", breaking: true)}]',
               200,
-              headers: {'content-type': 'application/json'});
+              headers: {'content-type': 'application/json; charset=utf-8'});
         }
         return http.Response('{}', 200, headers: {'content-type': 'application/json'});
       }));
@@ -53,38 +52,34 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  testWidgets('Breaking only actually filters out the safe entry', (tester) async {
-    await pump(tester);
-    expect(find.text('risky-api'), findsOneWidget);
-    expect(find.text('safe-api'), findsOneWidget);
+  Finder row(int id) => find.byKey(ValueKey('changelog-row-$id'));
 
-    await tester.tap(find.text('Breaking only'));
-    await tester.pump(const Duration(milliseconds: 300));
-
-    expect(find.text('risky-api'), findsOneWidget);
-    expect(find.text('safe-api'), findsNothing,
-        reason: 'an entry with "0 breaking" must not survive the Breaking-only filter');
+  test('a zero breaking count is not breaking', () {
+    expect(entryIsBreaking('_3 changes, 0 breaking._'), isFalse);
+    expect(entryIsBreaking('_3 changes, 1 breaking._'), isTrue);
+    expect(entryIsBreaking('### ⚠️ Breaking Changes'), isTrue);
   });
 
-  testWidgets('a safe entry is not flagged with the breaking accent colour', (tester) async {
+  testWidgets('Breaking actually filters out the safe entry', (tester) async {
+    await pump(tester);
+    expect(row(1), findsOneWidget);
+    expect(row(2), findsOneWidget);
+
+    await tester.tap(find.descendant(
+        of: find.byWidgetPredicate((w) => w is Segmented), matching: find.text('Breaking')));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('risky-api'), findsWidgets);
+    expect(find.text('safe-api'), findsNothing,
+        reason: 'an entry with "0 breaking" must not survive the breaking filter');
+  });
+
+  testWidgets('a safe entry is not flagged as breaking', (tester) async {
     await pump(tester);
 
-    // The 2px accent bar is the card's at-a-glance risk signal.
-    final bars = tester
-        .widgetList<Container>(find.byType(Container))
-        .where((c) {
-          final d = c.decoration;
-          return c.constraints?.maxWidth == 2 ||
-              (d is BoxDecoration &&
-                  (d.color == AppColors.breaking || d.color == AppColors.additive));
-        })
-        .toList();
-    final colours = bars
-        .map((c) => (c.decoration as BoxDecoration?)?.color)
-        .where((c) => c == AppColors.breaking || c == AppColors.additive)
-        .toList();
-
-    expect(colours.contains(AppColors.additive), isTrue,
+    Finder marker(int id) => find.descendant(of: row(id), matching: find.byType(Tag));
+    expect(marker(1), findsOneWidget);
+    expect(marker(2), findsNothing,
         reason: 'the safe entry must read as safe, not as another breaking change');
   });
 }

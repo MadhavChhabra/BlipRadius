@@ -30,9 +30,9 @@ void main() {
     await tester.pumpAndSettle();
 
     // Section headings + results render.
-    expect(find.text('APIS & APPS'), findsOneWidget);
-    expect(find.text('ENDPOINTS'), findsOneWidget);
-    expect(find.text('FIELDS'), findsOneWidget);
+    expect(find.text('APIs and apps'), findsOneWidget);
+    expect(find.text('Endpoints'), findsOneWidget);
+    expect(find.text('Fields'), findsOneWidget);
 
     // First row is focused by default; Enter selects it (the API hit).
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -91,7 +91,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Keyboard shortcuts'), findsOneWidget);
-    expect(find.text('Open the search palette'), findsOneWidget);
-    expect(find.text('Open this help dialog'), findsOneWidget);
+    expect(find.text('Search'), findsOneWidget);
+    expect(find.text('Show these shortcuts'), findsOneWidget);
   });
 }

@@ -1,5 +1,5 @@
 name: apiguard_dashboard
-description: "BlipRadius dashboard — the estate map, field-level blast radius, and change history."
+description: "BlipRadius dashboard: estate map, field-level blast radius and change history."
 publish_to: 'none'
 version: 0.1.0
 
@@ -10,11 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   http: ^1.2.2
-  graphview: 1.2.0   # pinned: 1.5.x requires Flutter 3.27+ (uses Color.withValues)
-  fl_chart: ^0.68.0
-  flutter_markdown: ^0.7.3
-  # Already on the classpath through Flutter itself; declared because the estate map names Quad
-  # and Vector3 directly when it converts the map viewport into canvas coordinates.
+  # Used directly for Quad and Vector3 in the estate map.
   vector_math: ^2.1.4
 
 dev_dependencies:
@@ -25,9 +21,12 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-  # Bundled, not fetched: BlipRadius has to run on air-gapped enterprise networks, so a webfont
-  # CDN would silently fall back to a system face exactly where it matters most.
+  # Bundled because the app has to work on networks without internet access.
   fonts:
+    # Flutter Web downloads Roboto at startup unless a family with that name exists.
+    - family: Roboto
+      fonts:
+        - asset: fonts/IBMPlexSans-Regular.ttf
     - family: IBMPlexSans
       fonts:
         - asset: fonts/IBMPlexSans-Light.ttf

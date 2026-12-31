@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:apiguard_dashboard/nav.dart';
 import 'package:apiguard_dashboard/screens/api_hub_screen.dart';
 import 'package:apiguard_dashboard/screens/graph_screen.dart';
 import 'package:apiguard_dashboard/theme.dart';
 
 import 'support/fake_api.dart';
 
-/// A blast-radius link is meant to be pasted into a ticket, so it outlives the estate it was taken
-/// from. An API that has since been renamed, retired or never existed has to say so — the deep link
-/// is the one entry point where the user cannot see for themselves that the name is wrong.
+/// Links outlive the estate they were copied from, so an unknown API has to say so.
 void main() {
   Future<void> pump(WidgetTester tester, Widget child) async {
     tester.view.physicalSize = const Size(1440, 900);
@@ -29,27 +28,22 @@ void main() {
     await pump(tester,
         GraphScreen(api: fakeApi(), open: noopOpen, initialFocus: 'retired-orders-api'));
 
-    // Today this opens a full focus view for a node that does not exist, and the panel reports
-    // "Nothing depends on this API yet." — indistinguishable from a real API with no consumers.
-    expect(find.text('Nothing depends on this API yet.'), findsNothing,
-        reason: 'an unknown API must not be reported as an API with no consumers');
-  },
-      // FINDING P1-28: focus mode does not check that the focused id is in the estate, so a stale
-      // link renders a complete, confident blast-radius view of an API that does not exist — and
-      // the reassuring answer ("nothing depends on this") is the dangerous one to get wrong.
-      skip: true);
+    expect(find.text('retired-orders-api is not in this estate'), findsOneWidget);
+    // Not reported as an API with no consumers.
+    expect(find.text('Nothing in this estate depends on it.'), findsNothing);
+    expect(find.text('Who to tell'), findsNothing);
+    expect(find.text('Check a change'), findsNothing);
+  });
 
   testWidgets('the hub for an unknown API says the API is unknown', (tester) async {
-    await pump(tester, ApiHubScreen(api: fakeApi(), open: noopOpen, initialApi: 'retired-api'));
+    await pump(
+        tester,
+        ApiHubScreen(
+            api: fakeApi(), open: noopOpen, target: const HubTarget(api: 'retired-api')));
 
-    expect(find.textContaining('retired-api'), findsWidgets);
-    // The hub renders its whole tab set for a name the estate has never heard of.
-    expect(find.textContaining('not in this estate').evaluate().isNotEmpty ||
-            find.textContaining('no longer').evaluate().isNotEmpty,
-        isTrue,
-        reason: 'the hub should distinguish an unknown API from an API with nothing recorded');
-  },
-      // FINDING P1-28 (same defect, second surface): the hub renders its full tab set for a name
-      // the estate has never heard of.
-      skip: true);
+    expect(find.text('retired-api is not in this estate'), findsOneWidget);
+    expect(find.text('Nothing in this estate calls this API.'), findsNothing);
+    expect(find.text('Who calls it'), findsNothing);
+    expect(find.text('Find another API'), findsOneWidget);
+  });
 }

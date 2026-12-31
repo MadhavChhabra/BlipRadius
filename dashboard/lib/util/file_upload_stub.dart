@@ -21,3 +21,7 @@ String readLocationHash() => '';
 void writeLocationHash(String hash) {}
 
 void onHashChange(void Function(String hash) callback) {}
+
+void replaceLocationHash(String hash) {}
+
+void ownAddressBar() {}

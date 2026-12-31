@@ -1,35 +1,35 @@
-import 'package:flutter/material.dart';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:apiguard_dashboard/main.dart';
 import 'package:apiguard_dashboard/pins.dart';
-import 'package:apiguard_dashboard/theme.dart';
 
 import 'support/fake_api.dart';
 
-/// Not overflowing is the floor, not the goal. At every width the four destinations and the primary
-/// action have to stay reachable — a bar that fits by dropping the way to Sources is not a fix.
+/// The four destinations and the main action stay reachable at every width.
 void main() {
   setUp(() => FocusState.instance.set(null));
 
-  const widths = [1600.0, 1366.0, 1280.0, 1024.0, 900.0, 768.0, 600.0, 390.0];
+  // Uses the bundled font, because the test font is much wider.
+  setUpAll(() async {
+    final sans = FontLoader('IBMPlexSans');
+    for (final weight in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
+      final bytes = File('fonts/IBMPlexSans-$weight.ttf').readAsBytesSync();
+      sans.addFont(Future.value(ByteData.sublistView(bytes)));
+    }
+    await sans.load();
+  });
 
-  Future<void> pumpAt(WidgetTester tester, double width) async {
-    tester.view.physicalSize = Size(width, 900);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(MaterialApp(
-      theme: buildTheme(Brightness.dark),
-      home: HomeShell(api: fakeApi()),
-    ));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-  }
+  const widths = [1600.0, 1366.0, 1280.0, 1024.0, 900.0, 768.0, 720.0, 719.0, 600.0, 390.0];
+
+  Future<void> pumpAt(WidgetTester tester, double width) =>
+      pumpShell(tester, size: Size(width, 900));
 
   /// Reachable by its label, or by the tooltip that replaces the label when space runs out.
   bool reachable(String label) =>
-      find.text(label).evaluate().isNotEmpty || find.byTooltip(label).evaluate().isNotEmpty;
+      find.text(label).hitTestable().evaluate().isNotEmpty ||
+      find.byTooltip(label).hitTestable().evaluate().isNotEmpty;
 
   for (final w in widths) {
     testWidgets('every destination stays reachable at ${w.toInt()}px', (tester) async {
@@ -44,31 +44,41 @@ void main() {
     });
   }
 
+  for (final scale in [1.3, 1.5, 2.0]) {
+    testWidgets('the bar still fits with text at ${scale}x', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final w in [1440.0, 1280.0, 1024.0, 900.0, 720.0, 390.0]) {
+        await pumpAt(tester, w);
+        expect(tester.takeException(), isNull, reason: '${w.toInt()}px at ${scale}x');
+        for (final dest in ['Estate', 'API hub', 'Changelog', 'Sources', 'Check a change']) {
+          expect(reachable(dest), isTrue, reason: '$dest at ${w.toInt()}px, ${scale}x');
+        }
+      }
+    });
+  }
+
   testWidgets('the narrow bar still opens each surface when tapped', (tester) async {
     await pumpAt(tester, 600);
 
-    // Icon-only nav: tap through to Sources and back to the estate by tooltip.
-    await tester.tap(find.byTooltip('Sources'));
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Sources'));
+    await settle(tester);
     expect(tester.takeException(), isNull);
     expect(find.text('Anypoint Platform'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Estate'));
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Estate'));
+    await settle(tester);
     expect(tester.takeException(), isNull);
+    expect(find.text('Which API are you changing?'), findsOneWidget);
   });
 
-  testWidgets('the folded overflow menu still reaches search, key and shortcuts',
-      (tester) async {
+  testWidgets('search, server key and shortcuts stay reachable at 768', (tester) async {
     await pumpAt(tester, 768);
 
-    expect(find.byTooltip('More'), findsOneWidget);
+    expect(find.byTooltip(RegExp('^Search')).hitTestable(), findsOneWidget);
     await tester.tap(find.byTooltip('More'));
-    for (var i = 0; i < 8; i++) {
-      await tester.pump(const Duration(milliseconds: 60));
-    }
+    await settle(tester);
 
-    expect(find.textContaining('Search'), findsWidgets);
     expect(find.text('Server access'), findsOneWidget);
     expect(find.text('Keyboard shortcuts'), findsOneWidget);
   });

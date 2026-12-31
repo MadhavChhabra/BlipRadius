@@ -6,9 +6,8 @@ import 'package:http/http.dart' as http;
 
 final String apiBase = _resolveApiBase();
 
-/// A release bundle is always served by the BlipRadius server itself, so it talks to its own origin
-/// — whatever port, hostname or reverse proxy it sits behind. Only `flutter run -d chrome`, which
-/// serves a debug build from a throwaway port with no API on it, needs the localhost fallback.
+/// Release builds are served by the BlipRadius server, so they call their own origin. A debug
+/// build from `flutter run` calls localhost.
 String _resolveApiBase() {
   const override = String.fromEnvironment('APIGUARD_API');
   if (override.isNotEmpty) return override;
@@ -42,17 +41,21 @@ class ApiClient {
 
   Future<GraphDto> graph({bool refresh = false}) {
     if (refresh || _graphCache == null) {
-      _graphCache = _get('/api/graph').then((r) => GraphDto.fromJson(r));
+      final loading = _get('/api/graph').then((r) => GraphDto.fromJson(r));
+      _graphCache = loading;
+      // Do not cache a failure.
+      loading.then((_) {}, onError: (_) {
+        if (identical(_graphCache, loading)) _graphCache = null;
+      });
+      return loading;
     }
     return _graphCache!;
   }
 
-  /// Bumped whenever the estate is invalidated. Surfaces stay alive across navigation now, so
-  /// clearing the cache is not enough on its own — a live screen holding an old future would keep
-  /// showing pre-sync data until a full reload. Anything displaying the estate watches this.
+  /// Bumped when the estate changes, so screens that are still alive reload.
   static final ValueNotifier<int> estateRevision = ValueNotifier<int>(0);
 
-  /// Findings are derived from the graph, so they expire together.
+  /// Findings come from the graph, so they expire together.
   void invalidateGraph() {
     _graphCache = null;
     _insightsCache = null;
@@ -64,24 +67,10 @@ class ApiClient {
     return (r as List).map((e) => ApiInfo.fromJson(e)).toList();
   }
 
-  Future<List<ChangeDto>> changes(String apiName) async {
-    final r = await _get('/api/apis/${Uri.encodeComponent(apiName)}/changes');
-    return (r as List).map((e) => ChangeDto.fromJson(e)).toList();
-  }
-
   Future<List<ChangelogEntry>> changelog({String? api}) async {
     final q = api == null ? '' : '?api=${Uri.encodeQueryComponent(api)}';
     final r = await _get('/api/changelog$q');
     return (r as List).map((e) => ChangelogEntry.fromJson(e)).toList();
-  }
-
-  Future<ExplorerResult> explore(String api, String endpoint, String? field) async {
-    var path = '/api/explorer?api=${Uri.encodeQueryComponent(api)}'
-        '&endpoint=${Uri.encodeQueryComponent(endpoint)}';
-    if (field != null && field.isNotEmpty) {
-      path += '&field=${Uri.encodeQueryComponent(field)}';
-    }
-    return ExplorerResult.fromJson(await _get(path));
   }
 
   Future<EndpointInspect> inspectEndpoint(String api, {String? endpoint}) async {
@@ -104,12 +93,16 @@ class ApiClient {
 
   Future<List<InsightFinding>>? _insightsCache;
 
-  /// Cached alongside the graph: findings are derived from the same estate, so re-deriving them
-  /// every time the user walks back to the map is pure waste.
+  /// Cached with the graph, because findings come from the same estate.
   Future<List<InsightFinding>> insights({bool refresh = false}) {
     if (refresh || _insightsCache == null) {
-      _insightsCache = _get('/api/insights')
+      final loading = _get('/api/insights')
           .then((r) => (r as List).map((e) => InsightFinding.fromJson(e)).toList());
+      _insightsCache = loading;
+      loading.then((_) {}, onError: (_) {
+        if (identical(_insightsCache, loading)) _insightsCache = null;
+      });
+      return loading;
     }
     return _insightsCache!;
   }
@@ -126,20 +119,17 @@ class ApiClient {
     required String oldSpec,
     required String newSpec,
     String? repo,
-    String? fromLabel,
-    String? toLabel,
   }) async {
     final r = await _post('/api/analyze', {
       'api': api,
       'oldSpec': oldSpec,
       'newSpec': newSpec,
       if (repo != null) 'repo': repo,
-      'fromLabel': fromLabel ?? 'before',
-      'toLabel': toLabel ?? 'after',
+      'fromLabel': specVersion(oldSpec) ?? 'before',
+      'toLabel': specVersion(newSpec) ?? 'after',
       'notifyPr': false,
     });
-    // An analysis records changes, which drive edge risk on the map and add a changelog entry —
-    // both are live surfaces now, so they have to be told the estate's derived data moved.
+    // An analysis changes edge risk on the map and adds a changelog entry.
     invalidateGraph();
     return AnalyzeResult.fromJson(r);
   }
@@ -158,12 +148,10 @@ class ApiClient {
     final j = jsonDecode(utf8.decode(resp.bodyBytes));
     final spec = (j['spec'] ?? '').toString();
     if (spec.trim().isEmpty) return null;
-    return LatestSpec(j['versionLabel'], j['savedAt'], spec);
+    return LatestSpec(_versionName(j['versionLabel']), j['savedAt'], spec);
   }
 
-  /// Throws on failure, deliberately. Swallowing the error here returned a status that said
-  /// "Anypoint not connected, no repos" — so a server that was merely unreachable was rendered as
-  /// the user's configuration having been lost. Callers show a real error and a retry instead.
+  /// Throws on failure, so an unreachable server is not shown as one with no sources.
   Future<SourcesStatus> sourcesStatus() async =>
       SourcesStatus.fromJson(await _get('/api/sources'));
 
@@ -194,9 +182,6 @@ class ApiClient {
   Future<ConnectionTest> testAnypoint() async =>
       ConnectionTest.fromJson(await _post('/api/sources/anypoint/test', {}));
 
-  Future<Reach> reach(String api) async =>
-      Reach.fromJson(await _get('/api/apis/${Uri.encodeComponent(api)}/reach'));
-
   Future<SourcesStatus> sourcesDisconnectAnypoint() async =>
       SourcesStatus.fromJson(await _post('/api/sources/anypoint/disconnect', {}));
 
@@ -206,20 +191,20 @@ class ApiClient {
   Future<SourcesStatus> sourcesRemoveRepo(String url) async =>
       SourcesStatus.fromJson(await _post('/api/sources/repos/remove', {'url': url}));
 
-  Future<SyncAllResult> syncEverything() async {
-    final r = await _post('/api/sources/sync', {});
-    invalidateGraph();
-    return SyncAllResult.fromJson(r);
+  /// Whether a sync is running, as last heard from the server. The top bar shows it from anywhere.
+  static final ValueNotifier<bool> syncing = ValueNotifier<bool>(false);
+
+  SyncProgress _heard(dynamic json) {
+    final p = SyncProgress.fromJson(json);
+    syncing.value = p.isRunning;
+    return p;
   }
 
-  Future<SyncProgress> startSync() async =>
-      SyncProgress.fromJson(await _post('/api/sources/sync/start', {}));
+  Future<SyncProgress> startSync() async => _heard(await _post('/api/sources/sync/start', {}));
 
-  Future<SyncProgress> syncStatus() async =>
-      SyncProgress.fromJson(await _get('/api/sources/sync/status'));
+  Future<SyncProgress> syncStatus() async => _heard(await _get('/api/sources/sync/status'));
 
-  Future<SyncProgress> cancelSync() async =>
-      SyncProgress.fromJson(await _post('/api/sources/sync/cancel', {}));
+  Future<SyncProgress> cancelSync() async => _heard(await _post('/api/sources/sync/cancel', {}));
 
   Future<AnypointLinks> anypointLinks({String? api}) async {
     try {
@@ -264,8 +249,7 @@ class ApiClient {
     return jsonDecode(utf8.decode(resp.bodyBytes));
   }
 
-  /// A hung or unreachable server must surface as a real error the screens can show and retry,
-  /// not as a spinner that never resolves.
+  /// Time out instead of showing a spinner forever.
   Future<http.Response> _guard(Future<http.Response> Function() send, Duration timeout) async {
     try {
       return await send().timeout(timeout);
@@ -280,7 +264,7 @@ class ApiClient {
 
   String _extractError(String body, int status) {
     if (status == 401) {
-      return 'This server requires an API key — set it via the key button in the sidebar.';
+      return 'This server needs an API key. Open the menu in the top bar and choose Server access.';
     }
     try {
       final j = jsonDecode(body);
@@ -329,7 +313,7 @@ class ConsumerDto {
   final String? ownerTeam, slackChannel, sourceRepo, matchedField;
   final List<String> reviewers;
 
-  /// False when this consumer matched only because we have no field-level data for it.
+  /// False when this consumer matched without field data.
   final bool fieldConfirmed;
   ConsumerDto(this.consumer, this.ownerTeam, this.reviewers, this.slackChannel,
       this.sourceRepo, this.matchedField, this.fieldConfirmed);
@@ -344,18 +328,6 @@ class UpstreamDto {
   UpstreamDto(this.api, this.endpoint, this.field);
   factory UpstreamDto.fromJson(Map<String, dynamic> j) =>
       UpstreamDto(j['api'], j['endpoint'], j['field']);
-}
-
-class ExplorerResult {
-  final String api, endpoint;
-  final String? field;
-  final List<ConsumerDto> downstream;
-  final List<UpstreamDto> upstream;
-  ExplorerResult(this.api, this.endpoint, this.field, this.downstream, this.upstream);
-  factory ExplorerResult.fromJson(Map<String, dynamic> j) => ExplorerResult(
-      j['api'], j['endpoint'], j['field'],
-      (j['downstream'] as List).map((e) => ConsumerDto.fromJson(e)).toList(),
-      (j['upstream'] as List).map((e) => UpstreamDto.fromJson(e)).toList());
 }
 
 class EndpointProducer {
@@ -400,7 +372,7 @@ class EndpointInspect {
 class PropagationField {
   final String endpoint, field;
 
-  /// 'response' — consumers read this field. 'request' — callers have to send it.
+  /// 'response' when consumers read this field, 'request' when callers send it.
   final String side;
   final int consumerCount, confirmedCount;
   final List<ConsumerDto> downstream;
@@ -410,7 +382,7 @@ class PropagationField {
 
   bool get isRequest => side == 'request';
 
-  /// Consumers matched without field-level evidence — reported, but not proven readers.
+  /// Consumers matched without field data.
   int get unknownCount => consumerCount - confirmedCount;
   factory PropagationField.fromJson(Map<String, dynamic> j) => PropagationField(
       j['endpoint'], j['field'], j['side'] ?? 'response',
@@ -452,7 +424,7 @@ class GraphEdge {
   final String from, to, label, risk;
   final List<String> via;
 
-  /// Whether this dependency is known per-endpoint / per-field, or only app-to-app.
+  /// Whether this dependency is known per endpoint or field, or only app to app.
   final bool endpointLevel, fieldLevel;
   GraphEdge(this.from, this.to, this.label, this.risk, this.via,
       this.endpointLevel, this.fieldLevel);
@@ -490,7 +462,7 @@ class ChangelogEntry {
   final String markdown;
   ChangelogEntry(this.id, this.api, this.versionLabel, this.markdown, this.publishedAt);
   factory ChangelogEntry.fromJson(Map<String, dynamic> j) => ChangelogEntry(
-      j['id'], j['api'], j['versionLabel'], j['markdown'] ?? '', j['publishedAt']);
+      j['id'], j['api'], _versionName(j['versionLabel']), j['markdown'] ?? '', j['publishedAt']);
 }
 
 class EdgeDto {
@@ -567,6 +539,38 @@ class ExtractedSpec {
   ExtractedSpec(this.title, this.version, this.spec);
 }
 
+/// The version a spec declares for itself: `info.version` in OpenAPI, `version` in RAML.
+String? specVersion(String spec) {
+  final text = spec.trimLeft();
+  RegExpMatch? m;
+  if (text.startsWith('{')) {
+    m = RegExp(r'"info"\s*:\s*\{[^{}]*?"version"\s*:\s*"([^"]+)"').firstMatch(text);
+  } else if (text.startsWith('#%RAML')) {
+    m = RegExp(r'^version:[ \t]*(.+)$', multiLine: true).firstMatch(text);
+  } else {
+    final info = RegExp(r'^info:[ \t]*\r?\n((?:[ \t]+\S.*(?:\r?\n|$)|[ \t]*\r?\n)+)', multiLine: true)
+        .firstMatch(text)
+        ?.group(1);
+    // Only the keys directly under info count, not a "version:" nested deeper.
+    final indent = info == null ? null : RegExp(r'^[ \t]+(?=\S)', multiLine: true).stringMatch(info);
+    if (indent != null) {
+      m = RegExp('^${indent}version:[ \\t]*(.+)\$', multiLine: true).firstMatch(info!);
+    }
+  }
+  final value = m
+      ?.group(1)
+      ?.replaceFirst(RegExp(r'\s+#.*$'), '')
+      .trim()
+      .replaceAll(RegExp(r'''^["']|["']$'''), '');
+  return value == null || value.isEmpty || value.length > 40 ? null : value;
+}
+
+/// "before" and "after" are used when a spec names no version.
+String? _versionName(Object? label) {
+  final name = '${label ?? ''}'.trim();
+  return const ['', 'before', 'after'].contains(name) ? null : name;
+}
+
 class LatestSpec {
   final String? versionLabel, savedAt;
   final String spec;
@@ -585,19 +589,14 @@ class ConnectionTest {
   final bool ok;
   final String? orgId, environment, message;
   final int environments;
-  const ConnectionTest(this.ok, this.orgId, this.environment, this.environments, this.message);
-  factory ConnectionTest.fromJson(Map<String, dynamic> j) => ConnectionTest(
-      j['ok'] == true, j['orgId'], j['environment'], j['environments'] ?? 0, j['message']);
-}
 
-class Reach {
-  final String api;
-  final List<String> direct, transitive;
-  const Reach(this.api, this.direct, this.transitive);
-  factory Reach.fromJson(Map<String, dynamic> j) => Reach(
-      j['api'] ?? '',
-      (j['direct'] as List?)?.map((e) => e.toString()).toList() ?? const [],
-      (j['transitive'] as List?)?.map((e) => e.toString()).toList() ?? const []);
+  /// Environments these credentials cannot read API Manager in.
+  final List<String> denied;
+  const ConnectionTest(this.ok, this.orgId, this.environment, this.environments, this.message,
+      [this.denied = const []]);
+  factory ConnectionTest.fromJson(Map<String, dynamic> j) => ConnectionTest(
+      j['ok'] == true, j['orgId'], j['environment'], j['environments'] ?? 0, j['message'],
+      (j['denied'] as List?)?.map((e) => e.toString()).toList() ?? const []);
 }
 
 class RepoSource {
@@ -645,13 +644,18 @@ class RepoResult {
 class SyncAllResult {
   final bool anypointRan;
   final AnypointSync? anypoint;
+
+  /// Why the Anypoint part failed. Set only when [anypoint] is null.
+  final String? anypointError;
   final List<RepoResult> repos;
   final int totalApps;
   final String? note;
-  SyncAllResult(this.anypointRan, this.anypoint, this.repos, this.totalApps, this.note);
+  SyncAllResult(this.anypointRan, this.anypoint, this.anypointError, this.repos, this.totalApps,
+      this.note);
   factory SyncAllResult.fromJson(Map<String, dynamic> j) => SyncAllResult(
       j['anypointRan'] == true,
       j['anypoint'] == null ? null : AnypointSync.fromJson(j['anypoint']),
+      j['anypointError'],
       (j['repos'] as List?)?.map((e) => RepoResult.fromJson(e)).toList() ?? const [],
       j['totalApps'] ?? 0, j['note']);
 }
@@ -684,7 +688,12 @@ class SearchResults {
   bool get isEmpty => apis.isEmpty && endpoints.isEmpty && fields.isEmpty;
   factory SearchResults.fromJson(Map<String, dynamic> j) => SearchResults(
       (j['apis'] as List?)?.map((e) => SearchApiHit.fromJson(e)).toList() ?? const [],
-      (j['endpoints'] as List?)?.map((e) => SearchEndpointHit.fromJson(e)).toList() ?? const [],
+      // "*" stands for calls not tied to any endpoint, which is not something to search for.
+      (j['endpoints'] as List?)
+              ?.map((e) => SearchEndpointHit.fromJson(e))
+              .where((e) => e.endpoint.trim() != '*')
+              .toList() ??
+          const [],
       (j['fields'] as List?)?.map((e) => SearchFieldHit.fromJson(e)).toList() ?? const []);
 }
 
@@ -746,16 +755,17 @@ class AnypointLinks {
 }
 
 class AnypointSync {
+  /// [environmentName] lists every environment that was read; [note] says what could not be.
   final String? orgId, environmentName, note;
-  final int apis, contracts, exchangeAssets, dependencyEdges, consumersIngested;
+  final int apis, contracts, exchangeAssets, specs, dependencyEdges, consumersIngested;
   final bool rateLimited;
   final List<String> consumers;
   AnypointSync(this.orgId, this.environmentName, this.apis, this.contracts,
-      this.exchangeAssets, this.dependencyEdges, this.consumersIngested, this.rateLimited,
+      this.exchangeAssets, this.specs, this.dependencyEdges, this.consumersIngested, this.rateLimited,
       this.note, this.consumers);
   factory AnypointSync.fromJson(Map<String, dynamic> j) => AnypointSync(
       j['orgId'], j['environmentName'], j['apis'] ?? 0, j['contracts'] ?? 0,
-      j['exchangeAssets'] ?? 0, j['dependencyEdges'] ?? 0, j['consumersIngested'] ?? 0,
+      j['exchangeAssets'] ?? 0, j['specs'] ?? 0, j['dependencyEdges'] ?? 0, j['consumersIngested'] ?? 0,
       j['rateLimited'] == true, j['note'],
       (j['consumers'] as List?)?.map((e) => e.toString()).toList() ?? []);
 }

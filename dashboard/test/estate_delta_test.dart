@@ -2,10 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:apiguard_dashboard/pins.dart';
 
-/// "Since you last looked" compares the estate against a remembered baseline. Nothing in the app
-/// ever wrote that baseline, so the comparison was always against nothing and the card could never
-/// appear — a shipped feature that could not fire. The map now records the estate on first sight,
-/// and the card is acknowledged explicitly.
+/// Compares the estate with the one saved on the last visit.
 void main() {
   test('no baseline means no change to report', () {
     expect(EstateDelta.compare(null, ['a', 'b']).isEmpty, isTrue);

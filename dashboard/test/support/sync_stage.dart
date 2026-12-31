@@ -5,12 +5,11 @@ import 'package:http/testing.dart';
 
 import 'package:apiguard_dashboard/api.dart';
 
-/// A server whose sync can be driven through its real states, so the flows that only exist after a
-/// sync finishes — success with nothing found, and outright failure — can actually be exercised.
+/// A server whose sync can be moved through its states.
 class SyncStage {
   /// idle | running | done | failed
   String state = 'idle';
-  String phase = 'Starting…';
+  String phase = 'Starting';
   int reposDone = 0;
   int reposTotal = 1;
   String? error;

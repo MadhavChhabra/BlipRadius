@@ -6,8 +6,7 @@ import 'package:apiguard_dashboard/theme.dart';
 
 import 'support/big_estate.dart';
 
-/// The estate map has to stay interactive at real-org scale. These are wall-clock budgets, so they
-/// are deliberately loose — they catch an order-of-magnitude regression, not a 10% one.
+/// Rough time limits for a large estate. They only catch big slowdowns.
 void main() {
   testWidgets('a thousand-API estate stays interactive', (tester) async {
     tester.view.physicalSize = const Size(1600, 1000);
@@ -27,7 +26,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 16));
     firstFrame.stop();
 
-    // Steady state: the canvas animates by design, so every frame pays whatever the map costs.
+    // The canvas animates, so every frame pays for the whole map.
     final steady = Stopwatch()..start();
     for (int i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 16));
@@ -39,11 +38,9 @@ void main() {
     print('SCALE 1000 apis: first=${firstFrame.elapsedMilliseconds}ms '
         'steady=${perFrame.toStringAsFixed(1)}ms/frame');
 
-    // Measured in isolation this sits at ~9ms; the ceiling is loose because `flutter test` runs
-    // files concurrently and the harness rasterises on the CPU, so wall-clock timing here is
-    // contended. The defect this guards against was 165ms — an order of magnitude, not a fraction.
+    // Takes about 9 ms on its own. The limit is loose because test files run in parallel.
     expect(perFrame, lessThan(30),
-        reason: 'idle frames must stay an order of magnitude off the old 165ms at 1000 APIs');
+        reason: 'idle frames are too slow at 1000 APIs');
   });
 
   testWidgets('focusing a node at scale does not stall', (tester) async {

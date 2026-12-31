@@ -2,57 +2,58 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:apiguard_dashboard/main.dart';
+import 'package:apiguard_dashboard/screens/graph_screen.dart';
+
+import 'support/fake_api.dart';
 
 void main() {
-  testWidgets('The shell is one top bar carrying all four surfaces',
-      (WidgetTester tester) async {
+  void desktop(WidgetTester tester) {
     tester.view.physicalSize = const Size(1600, 1000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+  }
 
+  testWidgets('The shell is one top bar carrying all four surfaces', (tester) async {
+    desktop(tester);
     await tester.pumpWidget(const ApiGuardApp());
 
-    // The redesign replaces the side rail with a single bar over the estate canvas.
     expect(find.byType(NavigationRail), findsNothing);
     expect(find.byType(NavigationBar), findsNothing);
-    expect(find.text('BlipRadius'), findsWidgets);
-    expect(find.text('Estate'), findsWidgets);
-    expect(find.text('API hub'), findsWidgets);
-    expect(find.text('Changelog'), findsWidgets);
-    expect(find.text('Sources'), findsWidgets);
+    expect(find.text('BlipRadius'), findsOneWidget);
+    for (final place in ['Estate', 'API hub', 'Changelog', 'Sources']) {
+      expect(find.text(place), findsOneWidget);
+    }
     expect(find.text('Check a change'), findsOneWidget);
   });
 
-  testWidgets('The estate canvas is the landing surface', (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1600, 1000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
+  testWidgets('The estate canvas is the landing surface', (tester) async {
+    desktop(tester);
     await tester.pumpWidget(const ApiGuardApp());
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
-    // With no server reachable the canvas still renders its chrome and fails gracefully
-    // underneath, rather than throwing.
     expect(tester.takeException(), isNull);
-    expect(find.text('Estate'), findsWidgets);
+    expect(find.byType(GraphScreen), findsOneWidget);
   });
 
-  testWidgets('Navigating to a framed surface swaps the bar rendition',
-      (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1600, 1000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.pumpWidget(const ApiGuardApp());
+  testWidgets('The top bar stays the same on every surface', (tester) async {
+    desktop(tester);
+    await tester.pumpWidget(ApiGuardApp(api: fakeApi()));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
-    await tester.tap(find.text('Changelog').first);
-    await tester.pump();
+    final brand = tester.getRect(find.text('BlipRadius'));
+    final sources = tester.getRect(find.text('Sources').first);
+    for (final place in ['API hub', 'Changelog', 'Sources', 'Estate']) {
+      await tester.tap(find.text(place).first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
 
-    expect(tester.takeException(), isNull);
-    expect(find.text('BlipRadius'), findsWidgets);
+      expect(tester.takeException(), isNull, reason: place);
+      expect(tester.getRect(find.text('BlipRadius')), brand, reason: place);
+      expect(tester.getRect(find.text('Sources').first), sources, reason: place);
+      expect(find.text('Check a change'), findsWidgets, reason: place);
+    }
   });
 }

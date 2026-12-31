@@ -4,9 +4,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:apiguard_dashboard/api.dart';
+import 'package:apiguard_dashboard/main.dart';
 import 'package:apiguard_dashboard/theme.dart';
 
-/// Canned server responses so screens can be pumped without a live backend.
+/// Canned server responses, so screens can be tested without a backend.
 const _graph = '''
 {"nodes":[
  {"id":"orders-exp-api","label":"orders-exp-api","layer":"EXPERIENCE","api":true,"dependsOn":1,"dependedOnBy":2},
@@ -55,7 +56,7 @@ http.Client fakeApiClient({Set<String> failPaths = const {}, bool emptyGraph = f
       } else if (p.startsWith('/api/changelog')) {
         body = '[]';
       } else if (p.endsWith('/reach')) {
-        // orders-exp-api's direct consumer is the app; orders-proc-api sits a hop further out.
+        // orders-exp-api is called by the app, and orders-proc-api is one hop further.
         body = '{"api":"orders-exp-api","direct":["web-checkout-app"],'
             '"transitive":["orders-proc-api"]}';
       } else if (p.startsWith('/api/apis/')) {
@@ -82,9 +83,7 @@ http.Client fakeApiClient({Set<String> failPaths = const {}, bool emptyGraph = f
 ApiClient fakeApi({Set<String> failPaths = const {}, bool emptyGraph = false}) =>
     ApiClient(client: fakeApiClient(failPaths: failPaths, emptyGraph: emptyGraph));
 
-/// Wrap a screen in a themed app and drive it at a desktop-width surface so the
-/// wide-layout branches (multi-column rows) are exercised, then let async data
-/// settle.
+/// Wraps a screen in a themed app at desktop width and lets its data load.
 Future<void> pumpScreen(WidgetTester tester, Widget child,
     {Size size = const Size(1440, 960)}) async {
   tester.view.physicalSize = size;
@@ -102,11 +101,28 @@ Future<void> pumpScreen(WidgetTester tester, Widget child,
 
 void noopOpen(int index, {String? api, String? endpoint, String? field, bool check = false}) {}
 
-/// A first-time user meets the canvas's opening question before they can reach the map. Tests that
-/// drive the map through the shell have to answer it, exactly as a person would.
-Future<void> dismissOpeningAsk(WidgetTester tester) async {
-  final explore = find.text('or explore the estate map');
-  if (explore.evaluate().isEmpty) return;
-  await tester.tap(explore);
-  await tester.pump(const Duration(milliseconds: 250));
+/// A node's name on the map itself; the panel beside it lists some of the same names.
+Finder mapNode(String name) =>
+    find.descendant(of: find.byType(InteractiveViewer), matching: find.text(name));
+
+/// The estate on the shell, loaded, at a given window size.
+Future<void> pumpShell(WidgetTester tester,
+    {Size size = const Size(1600, 1000), ApiClient? api}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(MaterialApp(
+    theme: buildTheme(Brightness.dark),
+    home: HomeShell(api: api ?? fakeApi()),
+  ));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+}
+
+/// Never pumpAndSettle here, because some marks animate for as long as they are on screen.
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 120));
+  }
 }

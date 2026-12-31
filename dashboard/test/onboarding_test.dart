@@ -1,103 +1,86 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:apiguard_dashboard/main.dart';
+import 'package:apiguard_dashboard/estate/estate_panel.dart';
 import 'package:apiguard_dashboard/pins.dart';
 import 'package:apiguard_dashboard/screens/graph_screen.dart';
-import 'package:apiguard_dashboard/theme.dart';
 
 import 'support/fake_api.dart';
 
-/// A first-time user should never have to work out what the product is for. The canvas states the
-/// one question it answers, and every step hands off to the next.
+/// What a first-time user sees on the estate.
 void main() {
   setUp(() => FocusState.instance.set(null));
 
-  Future<void> pumpShell(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1600, 1000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(MaterialApp(
-      theme: buildTheme(Brightness.dark),
-      home: HomeShell(api: fakeApi()),
-    ));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-  }
+  Finder inPanel(Finder f) => find.descendant(of: find.byType(FocusPanel), matching: f);
 
   testWidgets('the estate opens by asking the question the product answers', (tester) async {
     await pumpShell(tester);
 
     expect(find.text('Which API are you changing?'), findsOneWidget);
-    expect(find.textContaining('who breaks, who to tell'), findsOneWidget);
-    expect(find.text('Find my API'), findsOneWidget);
-    // And it is never a trap: the map is one click away.
-    expect(find.text('or explore the estate map'), findsOneWidget);
+    expect(find.textContaining('who breaks and who to tell'), findsOneWidget);
+    expect(find.text('Find an API'), findsOneWidget);
+    // The map is already there beside it.
+    expect(mapNode('orders-exp-api').hitTestable(), findsOneWidget);
   });
 
-  testWidgets('the opening question steps aside for the map', (tester) async {
+  testWidgets('answering the question goes straight to the blast radius', (tester) async {
     await pumpShell(tester);
-    await dismissOpeningAsk(tester);
+
+    await tester.enterText(find.byType(TextField), 'exp');
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
 
     expect(find.text('Which API are you changing?'), findsNothing);
-    expect(find.text('orders-exp-api'), findsWidgets);
+    expect(FocusState.instance.api, 'orders-exp-api');
+    expect(find.text('Who to tell'), findsOneWidget);
+
+    // Esc puts the question back.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.text('Which API are you changing?'), findsOneWidget);
   });
 
   testWidgets('a shared blast-radius link is never interrupted by onboarding',
       (tester) async {
-    // Opening straight onto someone else's link means the question is already answered.
-    tester.view.physicalSize = const Size(1600, 1000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(MaterialApp(
-      theme: buildTheme(Brightness.dark),
-      home: Scaffold(
-        body: GraphScreen(
-            api: fakeApi(), open: noopOpen, initialFocus: 'orders-exp-api', openingAsk: true),
-      ),
-    ));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    // A shared link opens on its API, so the question is not shown.
+    await pumpScreen(tester,
+        GraphScreen(api: fakeApi(), open: noopOpen, initialFocus: 'orders-exp-api'),
+        size: const Size(1600, 1000));
+    await settle(tester);
 
     expect(find.text('Which API are you changing?'), findsNothing);
-    expect(find.text('WHO YOU HAVE TO TELL'), findsOneWidget);
+    expect(find.text('Who to tell'), findsOneWidget);
   });
 
-  testWidgets('focus mode names the next step rather than a destination', (tester) async {
+  testWidgets('focus mode names the next step rather than only a destination', (tester) async {
     await pumpShell(tester);
-    await dismissOpeningAsk(tester);
+    await tester.tap(mapNode('orders-exp-api'));
+    await settle(tester);
 
-    await tester.tap(find.text('orders-exp-api').hitTestable());
-    for (var i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 120));
-    }
-
-    // "Open API hub" named a screen. The developer's next question is whether the change breaks.
-    expect(find.text('Check a change'), findsWidgets);
-    expect(find.text('Open API hub'), findsNothing);
+    // Checking the change is the primary button, opening the hub the secondary one.
+    expect(inPanel(find.widgetWithText(FilledButton, 'Check a change')), findsOneWidget);
+    expect(inPanel(find.widgetWithText(OutlinedButton, 'Open in hub')), findsOneWidget);
   });
 
   testWidgets('the map hands the user to the hub, on the question they were asking',
       (tester) async {
     await pumpShell(tester);
-    await dismissOpeningAsk(tester);
 
-    // The whole intuitive path: pick the API, see who breaks, go check the change.
-    await tester.tap(find.text('orders-exp-api').hitTestable());
-    for (var i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 120));
+    // Pick the API, see who breaks, check the change.
+    await tester.tap(mapNode('orders-exp-api'));
+    await settle(tester);
+    await tester.tap(inPanel(find.text('Check a change')));
+    await settle(tester);
+
+    // Opens on the same API, in the comparison view.
+    expect(find.text('orders-exp-api').hitTestable(), findsOneWidget);
+    expect(find.text('Before').hitTestable(), findsOneWidget);
+    expect(find.text('After').hitTestable(), findsOneWidget);
+    expect(find.text('Check this change'), findsOneWidget);
+    for (final view in ['Connections', 'Fields', 'History']) {
+      expect(find.text(view), findsOneWidget);
     }
-    await tester.tap(find.text('Check a change').hitTestable());
-    await tester.pump(const Duration(milliseconds: 500));
-
-    // Landed on the API that was focused, already on the spec comparison — not on a picker.
-    expect(find.text('BEFORE  →  AFTER'), findsOneWidget);
-    expect(find.text('What breaks'), findsWidgets);
-    expect(find.text('Who calls this'), findsWidgets);
-    expect(find.text('Past changes'), findsWidgets);
-    expect(find.text('Relationships'), findsNothing);
-    expect(find.text('Change impact'), findsNothing);
   });
 }

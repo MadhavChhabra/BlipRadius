@@ -21,7 +21,7 @@ void main() {
     ));
     await tester.pump();
 
-    // The skeleton staggers several shimmering plates rather than pulsing as one block.
+    // Several plates, not one block.
     expect(find.byType(Shimmer), findsWidgets);
     expect(find.textContaining('loaded'), findsNothing);
 

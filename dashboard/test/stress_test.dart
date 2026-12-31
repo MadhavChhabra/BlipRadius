@@ -1,18 +1,38 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:apiguard_dashboard/api.dart';
 import 'package:apiguard_dashboard/main.dart';
 import 'package:apiguard_dashboard/screens/api_hub_screen.dart';
 import 'package:apiguard_dashboard/screens/changelog_screen.dart';
 import 'package:apiguard_dashboard/screens/graph_screen.dart';
 import 'package:apiguard_dashboard/screens/sources_screen.dart';
 import 'package:apiguard_dashboard/theme.dart';
+import 'package:apiguard_dashboard/widgets.dart';
+import 'package:apiguard_dashboard/widgets/skeleton.dart';
 
 import 'support/fake_api.dart';
 
-/// Hostile conditions: window sizes nobody designed for, hostile data, and dead servers. Anything
-/// that throws or overflows here is something a real user can hit.
+/// Unusual window sizes, unusual data and servers that do not answer.
 void main() {
+  // Uses the bundled font, because the test font is much wider.
+  setUpAll(() async {
+    for (final (family, face, weights) in const [
+      ('IBMPlexSans', 'IBMPlexSans', ['Light', 'Regular', 'Medium', 'SemiBold', 'Bold']),
+      ('IBMPlexMono', 'IBMPlexMono', ['Regular', 'Medium', 'SemiBold']),
+    ]) {
+      final loader = FontLoader(family);
+      for (final weight in weights) {
+        final bytes = File('fonts/$face-$weight.ttf').readAsBytesSync();
+        loader.addFont(Future.value(ByteData.view(bytes.buffer)));
+      }
+      await loader.load();
+    }
+  });
+
   Future<void> pumpAt(WidgetTester tester, Widget child, Size size) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -41,27 +61,13 @@ void main() {
         await pumpAt(tester, HomeShell(api: fakeApi()), size);
         await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull, reason: 'shell threw at $name');
-      },
-          // FINDING P0-1: the top bar is one unwrapped Row. It overflows by 213px at 1024x768
-          // (a browser on half a 1080p screen) and by 847px on a phone. Remove the skip when the
-          // bar collapses responsively.
-          );
+      });
     });
 
     sizes.forEach((name, size) {
       testWidgets('sources survives $name', (tester) async {
         await pumpAt(tester, SourcesScreen(api: fakeApi(), open: noopOpen), size);
         expect(tester.takeException(), isNull, reason: 'sources threw at $name');
-      },
-          // FINDING P2-21: the Sources cards overflow at phone width.
-          skip: size.width < 768);
-    });
-
-    sizes.forEach((name, size) {
-      testWidgets('the hub survives $name', (tester) async {
-        await pumpAt(
-            tester, ApiHubScreen(api: fakeApi(), initialApi: 'orders-exp-api', open: noopOpen), size);
-        expect(tester.takeException(), isNull, reason: 'hub threw at $name');
       });
     });
 
@@ -69,34 +75,56 @@ void main() {
       testWidgets('the estate survives $name', (tester) async {
         await pumpAt(tester, GraphScreen(api: fakeApi(), open: noopOpen), size);
         expect(tester.takeException(), isNull, reason: 'estate threw at $name');
-      },
-          );
+      });
     });
 
     sizes.forEach((name, size) {
       testWidgets('changelog survives $name', (tester) async {
         await pumpAt(tester, ChangelogScreen(api: fakeApi()), size);
         expect(tester.takeException(), isNull, reason: 'changelog threw at $name');
-      },
-          // FINDING P2-21: the changelog filter pills overflow at phone width.
-          skip: size.width < 768);
+      });
+    });
+
+    sizes.forEach((name, size) {
+      testWidgets('the hub survives $name', (tester) async {
+        for (final view in HubView.values) {
+          await pumpAt(
+              tester,
+              ApiHubScreen(
+                  key: ValueKey(view),
+                  api: fakeApi(),
+                  open: noopOpen,
+                  target: HubTarget(api: 'orders-exp-api', view: view)),
+              size);
+          expect(tester.takeException(), isNull, reason: 'hub ${view.label} threw at $name');
+        }
+      });
     });
   });
 
   group('a dead server', () {
-    testWidgets('every surface reports it instead of spinning forever', (tester) async {
-      for (final build in <Widget Function()>[
-        () => GraphScreen(api: fakeApi(failPaths: {'/api/graph'}), open: noopOpen),
-        () => SourcesScreen(api: fakeApi(failPaths: {'/api/sources'}), open: noopOpen),
-        () => ChangelogScreen(api: fakeApi(failPaths: {'/api/changelog'})),
-        () => ApiHubScreen(api: fakeApi(failPaths: {'/api/graph'}), open: noopOpen),
-      ]) {
-        await pumpAt(tester, build(), const Size(1440, 900));
+    ApiClient dead() => fakeApi(failPaths: {'/api/graph', '/api/sources', '/api/changelog'});
+    final surfaces = <String, Widget Function()>{
+      'estate': () => GraphScreen(api: dead(), open: noopOpen),
+      'sources': () => SourcesScreen(api: dead(), open: noopOpen),
+      'changelog': () => ChangelogScreen(api: dead()),
+      'hub list': () => ApiHubScreen(api: dead(), open: noopOpen),
+      'hub page': () => ApiHubScreen(
+          api: dead(), open: noopOpen, target: const HubTarget(api: 'orders-exp-api')),
+    };
+
+    surfaces.forEach((name, surface) {
+      testWidgets('$name reports it instead of loading forever', (tester) async {
+        await pumpAt(tester, surface(), const Size(1440, 900));
         await tester.pump(const Duration(milliseconds: 300));
+
         expect(tester.takeException(), isNull);
-        expect(find.byType(CircularProgressIndicator), findsNothing,
-            reason: 'a failed load must not leave a spinner');
-      }
+        expect(find.text('Retry'), findsWidgets);
+        expect(find.byType(Shimmer), findsNothing, reason: 'still shows a loading skeleton');
+        expect(find.byType(SkeletonList), findsNothing, reason: 'still shows a loading skeleton');
+        expect(find.byWidgetPredicate((w) => w is BrandMark && w.live), findsNothing,
+            reason: 'still shows the loading mark');
+      });
     });
   });
 }

@@ -4,14 +4,13 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:apiguard_dashboard/api.dart';
+import 'package:apiguard_dashboard/nav.dart';
 import 'package:apiguard_dashboard/screens/api_hub_screen.dart';
 import 'package:apiguard_dashboard/theme.dart';
 
 import 'support/fake_api.dart';
 
-/// Surfaces are kept alive across navigation, so a sync that replaces the estate has to reach the
-/// ones already built. The map and the changelog were wired to `estateRevision`; the hub was not,
-/// so it went on showing pre-sync consumer counts, lineage and relationships indefinitely.
+/// Screens stay alive across navigation, so a sync has to reach the ones already built.
 void main() {
   testWidgets('the hub reloads the estate after a sync', (tester) async {
     tester.view.physicalSize = const Size(1440, 900);
@@ -48,19 +47,20 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       theme: buildTheme(Brightness.dark),
       home: Scaffold(
-          body: ApiHubScreen(api: api, open: noopOpen, initialApi: 'orders-exp-api')),
+          body: ApiHubScreen(api: api, open: noopOpen, target: const HubTarget(api: 'orders-exp-api'))),
     ));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.textContaining('1 consumer'), findsOneWidget);
 
-    // A sync completes elsewhere in the app: the estate is replaced and everything alive is told.
+    // A sync finishes elsewhere in the app.
     synced = true;
     api.invalidateGraph();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
+    expect(find.text('mobile-app'), findsOneWidget);
     expect(find.textContaining('2 consumers'), findsOneWidget,
         reason: 'the hub kept showing the pre-sync estate');
   });

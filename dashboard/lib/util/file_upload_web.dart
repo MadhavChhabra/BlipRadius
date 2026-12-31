@@ -2,6 +2,7 @@ import 'dart:async';
 // ignore: avoid_web_libraries_in_flutter
 import 'dart:html' as html;
 import 'dart:typed_data';
+import 'dart:ui_web' as ui_web;
 
 import 'file_upload_types.dart';
 
@@ -30,6 +31,10 @@ void openDownload(String url) {
 void openExternal(String url) {
   html.window.open(url, '_blank');
 }
+
+/// Stops Flutter's router from rewriting the address, which broke shared links. Call before the
+/// app starts.
+void ownAddressBar() => ui_web.urlStrategy = null;
 
 String readLocationHash() => html.window.location.hash;
 
@@ -84,4 +89,9 @@ Future<PickedBinary?> pickBinaryFile() {
     reader.onError.listen((_) => completer.complete(null));
   });
   return completer.future;
+}
+
+/// Changes the address without adding a step to the back button.
+void replaceLocationHash(String hash) {
+  html.window.history.replaceState(null, '', hash);
 }

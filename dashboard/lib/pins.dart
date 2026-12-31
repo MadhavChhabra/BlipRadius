@@ -2,8 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'util/file_upload.dart' as web_util;
 
-/// The two or three APIs a developer actually owns. Kept in the browser rather than the estate,
-/// because it is a personal working set, not a property of the org's graph.
+/// The APIs this user pinned, kept in the browser.
 class Pins extends ChangeNotifier {
   static final Pins instance = Pins._();
 
@@ -29,8 +28,7 @@ class Pins extends ChangeNotifier {
   }
 }
 
-/// What appeared or vanished in the estate since this browser last looked. Kept client-side: it is
-/// "since *you* last looked", which is a different question from "since the last sync ran".
+/// What was added to or removed from the estate since this browser last looked.
 class EstateDelta {
   final List<String> added;
   final List<String> removed;
@@ -40,12 +38,11 @@ class EstateDelta {
 
   static const _key = 'seenApis';
 
-  /// Compares the current node set against the remembered one without updating it, so the delta
-  /// survives a page refresh until the user explicitly acknowledges it.
+  /// Compares without saving, so the result survives a refresh until it is dismissed.
   static EstateDelta since(Iterable<String> currentApis) =>
       compare(web_util.loadStoredSetting(_key), currentApis);
 
-  /// The comparison itself, free of browser storage so it can be exercised directly.
+  /// The comparison on its own, without browser storage.
   static EstateDelta compare(String? seen, Iterable<String> currentApis) {
     if (seen == null) {
       return const EstateDelta([], []);
@@ -65,16 +62,13 @@ class EstateDelta {
     web_util.storeSetting(_key, currentApis.join(','));
   }
 
-  /// Records the estate the first time it is ever seen. Without this nothing ever wrote the
-  /// baseline, so [since] always compared against nothing and the "since you last looked" card
-  /// could not appear at all — the whole feature was unreachable.
+  /// Saves the estate the first time it is seen, as the baseline for [since].
   static void rememberFirstLook(Iterable<String> currentApis) {
     if (web_util.loadStoredSetting(_key) == null) remember(currentApis);
   }
 }
 
-/// Which estate node is focused, shared so the shell's top bar can *become* the focus bar rather
-/// than having the canvas draw a second bar underneath it.
+/// The blast radius on screen, published by the map so the shell can put it in the address bar.
 class FocusState extends ChangeNotifier {
   static final FocusState instance = FocusState._();
   FocusState._();
@@ -82,14 +76,15 @@ class FocusState extends ChangeNotifier {
   String? _api;
   int _hops = 0;
   int _nodes = 0;
-
-  /// 0 downstream · 1 upstream · 2 both. Kept as an index so this file stays free of screen
-  /// imports while still driving the bar's segmented control.
   int _direction = 0;
 
   String? get api => _api;
+
+  /// Steps to the furthest API on the path, not the number of edges walked.
   int get hops => _hops;
   int get nodes => _nodes;
+
+  /// 0 who it affects, 1 what it calls, 2 both.
   int get direction => _direction;
   bool get active => _api != null;
 
@@ -101,9 +96,4 @@ class FocusState extends ChangeNotifier {
     _direction = direction;
     notifyListeners();
   }
-
-  /// Callbacks the bar invokes; owned by the canvas, which holds the real state.
-  VoidCallback? onClose;
-  VoidCallback? onOpenHub;
-  ValueChanged<int>? onDirection;
 }

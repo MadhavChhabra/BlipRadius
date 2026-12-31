@@ -1,38 +1,64 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
-
   <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="BlipRadius — see the blast radius of an API change across your MuleSoft estate.">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="BlipRadius shows who breaks when an API in your MuleSoft estate changes.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121A2B" media="(prefers-color-scheme: dark)">
 
-  <!-- iOS meta tags & icons -->
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="BlipRadius">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
-
-  <title>BlipRadius</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="icon" type="image/png" href="favicon.png">
   <link rel="manifest" href="manifest.json">
+  <title>BlipRadius</title>
+
+  <style>
+    :root { --bg: #F2F5FA; --ring: #2B55E6; --blip: #C01E35; }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) { --bg: #0B1220; --ring: #7F9DFF; --blip: #FF7378; }
+    }
+    :root[data-theme="dark"] { --bg: #0B1220; --ring: #7F9DFF; --blip: #FF7378; }
+    html, body { margin: 0; height: 100%; background: var(--bg); }
+    #splash { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg);
+      transition: opacity .22s ease-out; }
+    #splash.done { opacity: 0; pointer-events: none; }
+    #splash circle { fill: none; stroke: var(--ring); }
+    #splash .core { fill: var(--ring); stroke: none; }
+    #splash .blip { fill: var(--blip); stroke: var(--bg); stroke-width: 1.5; }
+    #splash .wave { transform-origin: 12px 12px; animation: wave 1.6s ease-out infinite; }
+    @keyframes wave { from { transform: scale(.27); opacity: .9 } to { transform: scale(1); opacity: 0 } }
+    @media (prefers-reduced-motion: reduce) { #splash .wave { animation: none; opacity: 0 } }
+  </style>
+  <script>
+    try {
+      var chosen = localStorage.getItem('apiguard.themeMode');
+      if (chosen) document.documentElement.dataset.theme = chosen;
+    } catch (e) {}
+  </script>
 </head>
 <body>
+  <div id="splash" role="status" aria-label="Loading BlipRadius">
+    <svg width="56" height="56" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="10.5" stroke-width="1.6" opacity=".38"/>
+      <circle cx="12" cy="12" r="6.4" stroke-width="1.8" opacity=".72"/>
+      <circle class="wave" cx="12" cy="12" r="10.5" stroke-width="2.2"/>
+      <circle class="core" cx="12" cy="12" r="2.8"/>
+      <circle class="blip" cx="19.4" cy="4.6" r="3.75"/>
+    </svg>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var splash = document.getElementById('splash');
+      if (!splash) return;
+      splash.classList.add('done');
+      setTimeout(function () { splash.remove(); }, 260);
+    });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
